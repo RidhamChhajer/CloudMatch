@@ -1,4 +1,4 @@
-"""GCP/Azure batch jobs through documented REST APIs and official credential libraries."""
+"""Finite cloud jobs through documented APIs and official credential libraries."""
 from decimal import Decimal
 from copy import deepcopy
 from types import SimpleNamespace
@@ -7,6 +7,139 @@ import httpx
 import hmac
 import re
 from .core import BrokerError
+
+
+IBM_REGIONS = ("us-south", "eu-de", "jp-tok")
+
+
+def ibm_memory_gib(value):
+    match = re.fullmatch(r"(\d+(?:\.\d+)?)(G|M)", str(value))
+    if not match or Decimal(match[1]) <= 0:
+        raise ValueError("IBM memory must be a positive decimal G or M quantity")
+    return Decimal(match[1]) * (10 ** (9 if match[2] == "G" else 6)) / (2 ** 30)
+
+
+def ibm_profile_memory(cpu, minimum_gib):
+    cpu = Decimal(str(cpu))
+    if cpu not in {Decimal("0.125"), Decimal("0.25"), Decimal("0.5"), 1, 2, 4, 6, 8, 10, 12}:
+        raise ValueError("Unsupported IBM job CPU profile")
+    for multiplier in (2, 4, 8) if cpu <= 6 else (2, 4):
+        memory = cpu * multiplier * (10 ** 9) / (2 ** 30)
+        if memory >= Decimal(str(minimum_gib)):
+            return float(memory)
+    raise ValueError("No IBM memory profile supplies the requested RAM")
+
+
+def ibm_client(api_key, region):
+    from ibm_cloud_sdk_core.authenticators import IAMAuthenticator
+    from ibm_code_engine_sdk.code_engine_v2 import CodeEngineV2
+    if region not in IBM_REGIONS or not api_key:
+        raise ValueError("A supported IBM Code Engine region and scoped API key are required")
+    auth = IAMAuthenticator(api_key)
+    auth.token_manager.http_config = {"timeout": (5, 15)}
+    client = CodeEngineV2(authenticator=auth, version="2026-09-04")
+    client.set_service_url(f"https://api.{region}.codeengine.cloud.ibm.com/v2")
+    client.set_http_config({"timeout": (5, 15), "allow_redirects": False})
+    client.disable_retries()
+    return client
+
+
+class IBMAdapter:
+    # Copy the approved configuration into a standalone run, avoiding mutable job inheritance.
+    fields = ("image_reference", "image_secret", "run_arguments", "run_commands", "run_as_user",
+              "run_compute_resource_token_enabled", "run_service_account", "run_env_variables", "run_volume_mounts",
+              "scale_cpu_limit", "scale_memory_limit", "scale_ephemeral_storage_limit")
+
+    def __init__(self, client, region, deployment):
+        if region not in IBM_REGIONS:
+            raise ValueError("Unsupported IBM Code Engine region")
+        self.client, self.region, self.project, self.name = client, region, deployment.project, deployment.job
+        self.definition = client.get_job(self.project, self.name).get_result()
+        self._template()
+
+    def _template(self):
+        d = self.definition
+        if (d.get("project_id", self.project) != self.project or d.get("region", self.region) != self.region
+                or d.get("run_mode", "task") != "task" or d.get("scale_retry_limit") != 0
+                or not re.fullmatch(r"\d+", d.get("scale_array_spec", "0"))
+                or not 1 <= d.get("scale_max_execution_time", 0) <= 86400):
+            raise ValueError("IBM requires a regional single-instance task with zero retries and a finite timeout")
+        cpu, memory = Decimal(d["scale_cpu_limit"]), ibm_memory_gib(d["scale_memory_limit"])
+        if not cpu.is_finite() or cpu <= 0:
+            raise ValueError("Invalid IBM CPU limit")
+        env = [{"name": e["name"], "value": e.get("value", "")} for e in d.get("run_env_variables", []) if e.get("type") == "literal" and e.get("name")]
+        return {"image": d["image_reference"], "command": d.get("run_commands", []), "args": d.get("run_arguments", []),
+                "env": env, "resources": {"cpu": str(cpu), "memory": str(memory) + "Gi"}}
+
+    def validate(self, job):
+        c = self._template()
+        if (Decimal(str(job.cpu_cores)) != Decimal(c["resources"]["cpu"])
+                or Decimal(str(job.memory_gb)) > memory_gib(c["resources"]["memory"])):
+            raise BrokerError("unsupported_workload", "IBM base profile must supply the requested CPU and at least the requested RAM", 422)
+        if job.protocol != "native-v1" and (job.container_image != c["image"] or job.command != c["command"] + c["args"]):
+            raise BrokerError("unsupported_workload", "Artifact program must match the IBM base job", 422)
+
+    def submit(self, execution, job, environment=None):
+        self.validate(job)
+        body = {key: deepcopy(self.definition[key]) for key in self.fields if key in self.definition}
+        if job.protocol == "native-v1":
+            body.update(image_reference=job.container_image, run_commands=job.command[:1], run_arguments=job.command[1:])
+        if environment:
+            body["run_env_variables"] = [e for e in body.get("run_env_variables", []) if e.get("name") not in environment] + [
+                {"name": k, "type": "literal", "value": v} for k, v in environment.items()]
+        name = "cloudmatch-" + execution.id
+        result = self.client.create_job_run(self.project, name=name, run_mode="task", scale_array_spec="0",
+            scale_max_execution_time=job.timeout_seconds, scale_retry_limit=0, **body).get_result()
+        if result.get("name") != name or result.get("project_id") != self.project:
+            raise BrokerError("provider_submission_unknown", "IBM did not return the expected job-run identity; reconcile before retrying", 502)
+        return name
+
+    def _run(self, identifier):
+        if not re.fullmatch(r"cloudmatch-[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}", identifier):
+            raise BrokerError("invalid_provider_id", "Unexpected IBM job-run name", 422)
+        result = self.client.get_job_run(self.project, identifier).get_result()
+        if result.get("name") != identifier or result.get("project_id") != self.project:
+            raise BrokerError("invalid_provider_id", "IBM job run does not belong to this project", 422)
+        return result
+
+    def get_status(self, execution):
+        from ibm_cloud_sdk_core import ApiException
+        if execution.provider_job_id != "cloudmatch-" + execution.id:
+            raise BrokerError("invalid_provider_id", "IBM job run does not match this attempt", 422)
+        try:
+            run = self._run(execution.provider_job_id)
+        except ApiException as error:
+            if error.status_code == 404 and execution.status == "cancelling":
+                return "cancelled"
+            raise
+        if run.get("status") == "failed":
+            return "failed"
+        if run.get("status") == "completed":
+            detail = run.get("status_details", {})
+            if detail.get("succeeded") == 1 and detail.get("requested") == 1 and not any(detail.get(k, 0) for k in ("failed", "running", "pending", "unknown")):
+                return "succeeded"
+            raise BrokerError("provider_status_unavailable", "IBM completion lacks single-instance success evidence", 502)
+        if run.get("status") not in ("pending", "running"):
+            raise BrokerError("provider_status_unavailable", "Unrecognized IBM execution status", 502)
+        return "running"
+
+    def verify_submission(self, identifier, attempt_id, worker_token):
+        if identifier != "cloudmatch-" + attempt_id:
+            return False
+        run = self._run(identifier)
+        env = {e.get("name"): e.get("value", "") for e in run.get("run_env_variables", []) if e.get("type") == "literal"}
+        return env.get("CLOUDMATCH_ATTEMPT_ID") == attempt_id and hmac.compare_digest(env.get("CLOUDMATCH_WORKER_TOKEN", ""), worker_token)
+
+    def cancel(self, identifier):
+        from ibm_cloud_sdk_core import ApiException
+        if not identifier:
+            return
+        try:
+            self._run(identifier)
+            self.client.delete_job_run(self.project, identifier)
+        except ApiException as error:
+            if error.status_code != 404:
+                raise
 
 
 def memory_gib(value):

@@ -23,3 +23,15 @@
   provider: azure
   region: eastus
   country_code: US
+- id: ibm:us-south
+  provider: ibm
+  region: us-south
+  country_code: US
+- id: ibm:eu-de
+  provider: ibm
+  region: eu-de
+  country_code: DE
+- id: ibm:jp-tok
+  provider: ibm
+  region: jp-tok
+  country_code: JP

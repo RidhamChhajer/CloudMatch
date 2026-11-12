@@ -1,6 +1,6 @@
 # CloudMatch
 
-Bring a container or commit-pinned repository, connect your workspace-owned AWS/Google Cloud/Azure accounts, compare supported execution plans and approve what runs. Registered batch/ML programs additionally generate dependency-aware workflows with verified integrated artifacts.
+Bring a container or commit-pinned repository. Connect your workspace-owned AWS/Google Cloud/Azure/IBM accounts only when ready to allocate. Compare supported plans using public prices first, then approve what runs. Registered batch/ML programs additionally generate dependency-aware workflows with verified integrated artifacts.
 
 CloudMatch is being built for production use. It is **not yet ready for production**: live Google/storage/cloud acceptance, complete cost evidence, operating limits and pilot sign-off remain open in [the implementation plan](IMPLEMENTATION.md) and [current progress](docs/progress.md). There are no preloaded example jobs, simulated deployments or sample prices in the application.
 

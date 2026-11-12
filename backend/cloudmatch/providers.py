@@ -1,7 +1,7 @@
 """Provider boundary for explicitly approved finite cloud jobs."""
 from typing import Protocol
 from .core import BrokerError
-from .cloud_jobs import GCPAdapter, AzureAdapter
+from .cloud_jobs import GCPAdapter, AzureAdapter, IBMAdapter, ibm_client
 
 
 class ProviderAdapter(Protocol):
@@ -111,7 +111,7 @@ class AdapterRegistry:
         if self.mode == "real":
             if len(settings.api_key) < 32:
                 raise ValueError("Real execution requires a random CLOUDMATCH_API_KEY of at least 32 characters")
-            if not (settings.aws_deployments or settings.gcp_deployments or settings.azure_deployments):
+            if not (settings.aws_deployments or settings.gcp_deployments or settings.azure_deployments or settings.ibm_deployments):
                 raise ValueError("Real execution requires at least one configured provider deployment")
             for region, deployment in settings.aws_deployments.items():
                 try:
@@ -153,6 +153,15 @@ class AdapterRegistry:
                 except Exception as error:
                     from .operations import connection_failure
                     self.connection_errors[f"azure:{region}"] = connection_failure(error)
+
+            for region, deployment in settings.ibm_deployments.items():
+                try:
+                    client = ibm_client(settings.ibm_api_key.get_secret_value(), region)
+                    self.clients.append(client.get_http_client())
+                    self.real[f"ibm:{region}"] = IBMAdapter(client, region, deployment)
+                except Exception as error:
+                    from .operations import connection_failure
+                    self.connection_errors[f"ibm:{region}"] = connection_failure(error)
 
     def close(self):
         for client in self.clients:

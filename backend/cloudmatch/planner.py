@@ -59,6 +59,7 @@ def build_workflow_plans(graph, choices, specification, *, ttl=600, parallelism=
     providers = sorted({c["provider"] for candidates in choices.values() for c in candidates})
     ready = {node: [candidate for candidate in candidates if candidate["execution_ready"]] for node, candidates in choices.items()}
     baselines = [plan for provider in providers if (plan := schedule_workflow(graph, ready, only_provider=provider, parallelism=parallelism, startup=startup))]
+    advisory_baselines = [plan for provider in providers if (plan := schedule_workflow(graph, choices, only_provider=provider, parallelism=parallelism, startup=startup))]
     proposals = [("Single-cloud parallel baseline", plan) for plan in baselines]
     proposals.extend(("Advisory single-cloud comparison", plan) for provider in providers if (plan := schedule_workflow(graph, choices, only_provider=provider, parallelism=parallelism, startup=startup)))
     proposals.extend((title, plan) for mode, title in (("cost", "Lower estimated compute"), ("time", "Earlier estimated finish"), ("locality", "Prefer the shared-storage region"))
@@ -86,7 +87,7 @@ def build_workflow_plans(graph, choices, specification, *, ttl=600, parallelism=
             "budget_status": budget, "deadline_status": "unverifiable" if specification.deadline_seconds else "not_set",
             "allocatable": plan["execution_ready"] and maximum is None and specification.deadline_seconds is None,
             "allocation_blockers": ([] if plan["execution_ready"] else ["Compatible cloud execution configuration is not verified"]) + (["The total budget cannot be verified with missing costs"] if maximum is not None else []) + (["The deadline cannot be verified with missing transfer timing"] if specification.deadline_seconds else []),
-            "baselines": [{"provider": plan["assignments"][0]["provider"], "compute_usd": plan["compute_usd"], "estimated_seconds_excluding_transfer": plan["estimated_seconds_excluding_transfer"], "global_parallelism": parallelism} for plan in baselines],
+            "baselines": [{"provider": baseline["assignments"][0]["provider"], "compute_usd": baseline["compute_usd"], "estimated_seconds_excluding_transfer": baseline["estimated_seconds_excluding_transfer"], "global_parallelism": parallelism, "execution_ready": baseline["execution_ready"]} for baseline in (baselines if plan["execution_ready"] else advisory_baselines)],
             "method": "Deterministic bounded list-scheduling heuristic; identical global concurrency for mixed and single-cloud alternatives",
             "timing_source": "Operator-declared stage estimates; no provider-specific performance advantage measured. Waiting behind other workflows is excluded"})
     for result in results:
@@ -94,6 +95,6 @@ def build_workflow_plans(graph, choices, specification, *, ttl=600, parallelism=
         result["estimated_savings"] = None if baseline is None else {"baseline_provider": baseline["provider"], "baseline_compute_usd": baseline["compute_usd"],
             "compute_usd": round(baseline["compute_usd"] - result["compute_usd"], 8),
             "percent": round(100 * (baseline["compute_usd"] - result["compute_usd"]) / baseline["compute_usd"], 2) if baseline["compute_usd"] > 0 else None,
-            "scope": "Compute estimate only against the lowest-compute eligible single-cloud parallel baseline; excludes unpriced costs and is not billed savings"}
+            "scope": "Compute estimate only against the lowest-compute single-cloud parallel baseline; execution readiness is reported separately. Excludes unpriced costs and is not billed savings"}
     return sorted(results, key=lambda plan: (plan["nonlocal_storage_stages"], plan["compute_usd"], plan["estimated_seconds_excluding_transfer"], plan["title"]))
 

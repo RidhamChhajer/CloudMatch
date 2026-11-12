@@ -2,6 +2,9 @@
 
 ## Product standard
 
+Recommendations require no connected cloud accounts. Use fresh public list prices and explicitly declared runtime/resource estimates. Connect and validate the selected cloud accounts only before explicit execution approval. Repository builds and asset uploads have separate account/storage requirements; never execute builds during comparison.
+
+
 CloudMatch is intended for real production use, not a demo or portfolio simulation. Production readiness requires the environment-specific security, reliability, operational and live-execution gates in [IMPLEMENTATION.md](../IMPLEMENTATION.md). Current code is not production-ready; supported workload boundaries remain explicit. The supplied demo README is requirements reference only.
 
 ## User intent — fixed on 2026-11-12
@@ -14,7 +17,7 @@ The user must not manually turn a job into cloud-specific task definitions, sele
 
 ## Latest product decisions — developer submissions and user-owned clouds
 
-The target is a hosted application where each user signs in, creates or joins a workspace, and connects that workspace's own AWS, Google Cloud and Azure accounts. Cloud providers bill those accounts directly. CloudMatch does not collect payments. Platform hosting/database usage remains the platform operator's responsibility; free allowances do not guarantee zero operating costs.
+The target is a hosted application where each user signs in, creates or joins a workspace, and connects that workspace's own AWS, Google Cloud, Azure and IBM accounts. Cloud providers bill those accounts directly. CloudMatch does not collect payments. Platform hosting/database usage remains the platform operator's responsibility; free allowances do not guarantee zero operating costs.
 
 The primary submission is an existing developer workload: an immutable container image initially, then a Git repository pinned to a commit with an explicit build/run contract. Data is optional and may be uploaded or referenced in authorized customer storage. Dataset-plus-registered-program is an existing supported route, not the universal intake form. Never execute repository installation/build scripts on the API or during free analysis; a cloud build has its own reviewed cost/approval.
 

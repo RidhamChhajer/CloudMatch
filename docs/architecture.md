@@ -108,3 +108,10 @@ cloudmatch/
 ## Production release boundary
 
 Local tests, SDK stubs and a readable job definition do not establish live provider acceptance, total-cost accuracy, operational SLOs or production readiness. IMPLEMENTATION.md defines the gates; progress.md records evidence and remaining work. Paid deployment/live tests require concrete reviewed resources and budget. Hosting/storage/requests/egress may be billed even when no workflow is allocated.
+
+
+## Public recommendations and IBM provider
+
+Analysis and comparison do not require customer cloud credentials. SignalService reads public catalog prices; planners use declared resource/runtime inputs and keep execution readiness separate. Fresh-priced advisory single-cloud baselines support estimated compute savings without connected accounts. Approval rechecks compatible workspace-owned profiles, exact fingerprints and other allocation gates. Unconnected comparisons cannot enqueue attempts. GCP's public Catalog API still requires an operator catalog key and regional SKU configuration; this is separate from customer execution accounts. Missing/stale rates are excluded, never fabricated.
+
+IBM Code Engine uses the same provider boundary in cloud_jobs.py, workspace credential encryption in connections.py and existing approval/coordinator lifecycle. The official IBM SDK supplies IAM and API serialization; job runs copy the reviewed base configuration with fixed attempt identity, single-instance task mode, zero retries and bounded timeout. Catalog memory GB is converted to GiB; actual allocated base memory is quoted. Only us-south, eu-de and jp-tok are initially supported. Native CPU execution and SDK contracts are implemented; live acceptance is pending. No new service, table or alternate project tree is introduced.

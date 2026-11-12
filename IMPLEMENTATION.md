@@ -20,7 +20,7 @@ Broad workload coverage is an expansion goal. Production readiness is assessed f
 
 ### Users and deployment model
 
-- Updated hosted target: individual users and shared workspaces with their own AWS/GCP/Azure connections and direct provider billing. Trusted local/operator mode and the new workspace-owned hosted path are locally tested; public multi-customer production hosting still requires deployment/tenant acceptance.
+- Updated hosted target: individual users and shared workspaces with their own AWS/GCP/Azure/IBM connections and direct provider billing. Trusted local/operator mode and the new workspace-owned hosted path are locally tested; public multi-customer production hosting still requires deployment/tenant acceptance.
 - Roles: administrator connects cloud accounts and manages policies; submitter creates tasks; approver authorizes paid execution; viewer reads permitted tasks/results. Roles may be combined only through explicit grants.
 - Public multi-customer access is a release gate. Do not host unrelated companies until tenant isolation is implemented and verified across API, database, artifacts, background work and cloud identities.
 - Reusable execution integrations are configured once by an operator. Task submitters are not asked to build cloud definitions, manually choose shard counts or write provider commands for each task.
@@ -271,3 +271,8 @@ Implementation that does not depend on these inputs can proceed. Missing account
 - Google Cloud reliability framework: https://docs.cloud.google.com/architecture/framework/reliability
 
 These sources inform engineering controls. They do not certify CloudMatch, guarantee its availability or replace the release evidence above.
+
+
+## Account-free recommendations and IBM extension
+
+Public-price analysis/comparison is available before customer cloud setup. Keep advisory single-cloud estimates and execution readiness separate; connect profiles and recompare before allocating. No source build runs during comparison. IBM Code Engine uses the existing provider lifecycle and official SDK in three supported regions, with supported resource profiles, frozen standalone runs and account-scoped credentials. Implementation/fixture gates pass; IBM live create/status/cancel acceptance remains pending and is not replaced by local tests. See docs/provider-setup.md and docs/progress.md for setup and evidence.

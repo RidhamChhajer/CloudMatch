@@ -163,3 +163,34 @@ test("repository builds require a separate paid confirmation before an image can
   build.status="succeeded";build.result_image="asia-south1-docker.pkg.dev/owned/programs/cloudmatch@sha256:"+"b".repeat(64);
   await page.getByRole("button",{name:"Refresh builds",exact:true}).click();await page.getByRole("button",{name:"Use built image",exact:true}).click();await expect(page.getByLabel("Container image digest",{exact:true})).toHaveValue(build.result_image);
 });
+
+
+test("IBM connection can be saved with a masked key without launching jobs", async ({page}) => {
+  const state = await fixture(page, true);
+  let saved: any;
+  await page.route("**/api/v1/auth/config", route => route.fulfill({json: {mode: "oidc", workspace_clouds: true, login_url: "/api/v1/auth/login"}}));
+  await page.route("**/api/v1/accounts", route => {
+    if (route.request().method() === "POST") {
+      saved = route.request().postDataJSON();
+      return route.fulfill({status: 201, json: {id: "ibm-account"}});
+    }
+    return route.fulfill({json: saved ? [{id: "ibm-account", name: saved.name, provider: "ibm", region: "us-south", enabled: true, state: "check_required", configuration: {deployment: saved.deployment}}] : []});
+  });
+  await page.goto("/");
+  await page.getByLabel("Project", {exact: true}).click();
+  await page.getByRole("option", {name: "a", exact: true}).click();
+  await page.getByRole("navigation").getByRole("link", {name: "Cloud connections", exact: true}).click();
+  await expect(page.getByText("Cloud connections are optional for recommendations.", {exact: false})).toBeVisible();
+  await page.getByLabel("Cloud provider", {exact: true}).click();
+  await page.getByRole("option", {name: "IBM Cloud", exact: true}).click();
+  for (const [label, value] of Object.entries({"Connection name": "My IBM", "Region": "us-south", "Code Engine project ID": "12345678-1234-1234-1234-123456789abc", "Base Code Engine job name": "base", "IBM Cloud API key": "private-ibm-test-key"})) await page.getByLabel(label, {exact: true}).fill(value);
+  await expect(page.getByLabel("IBM Cloud API key", {exact: true})).toHaveAttribute("type", "password");
+  await page.getByRole("button", {name: "Save connection", exact: true}).click();
+  await expect(page.getByText("My IBM", {exact: true})).toBeVisible();
+  expect(saved.provider).toBe("ibm");
+  expect(saved.credentials).toEqual({api_key: "private-ibm-test-key"});
+  await expect(page.getByLabel("IBM Cloud API key", {exact: true})).toHaveValue("");
+  expect(state.starts).toBe(0);
+  await page.setViewportSize({width: 390, height: 844});
+  expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
+});

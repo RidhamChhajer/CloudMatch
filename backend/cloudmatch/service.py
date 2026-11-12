@@ -117,6 +117,10 @@ class Coordinator:
                 worker = workers.get(signal["id"])
                 compatible = bool(worker and (native or worker["protocol"] == "artifact-v1" and worker["image"] == node.executable.image)
                     and worker["cpu_cores"] == node.executable.resources.cpu_cores and worker["memory_gb"] == node.executable.resources.memory_gb)
+                if signal["provider"] == "ibm" and worker and native:
+                    compatible = worker["cpu_cores"] == request.cpu_cores and worker["memory_gb"] >= request.memory_gb
+                    # IBM uses decimal GB. Quote the full allocated profile, including RAM rounded up above the request.
+                    signal = next(s for s in self.signals.candidates(request.model_copy(update={"memory_gb": worker["memory_gb"]})) if s["id"] == signal["id"])
                 if compatible and native:
                     try:
                         self.registry.real[signal["id"]].validate(request)
@@ -128,7 +132,7 @@ class Coordinator:
                     "billing_floor_seconds": 1 if signal["provider"] == "azure" else 60, "execution_ready": compatible,
                     "storage_local": signal["provider"] == "aws" and signal["region"] == self.settings.artifact_region,
                     "execution_fingerprint": hashlib.sha256(json.dumps({"worker": worker, "cost": signal["cost"], "slots": max(1, min(8, self.settings.destination_concurrency.get(signal["id"], 2))), "parallelism": parallelism}, sort_keys=True).encode()).hexdigest(),
-                    "evidence": {**price, "provider_timeout_seconds": worker.get("provider_timeout_seconds") if worker and native else None, "executor": "configured_definition_matches" if compatible else "not_verified_for_this_program_and_resource_shape"}})
+                    "evidence": {**price, "provider_timeout_seconds": worker.get("provider_timeout_seconds") if worker and native else None, "billing_floor_basis": "conservative planning assumption, not verified IBM invoice minimum" if signal["provider"] == "ibm" else "provider billing floor", "executor": "configured_definition_matches" if compatible else "not_verified_for_this_program_and_resource_shape"}})
         if not persist:
             return specification, graph, choices, rejected
         snapshots = build_workflow_plans(graph, choices, specification, ttl=self.settings.plan_ttl_seconds, parallelism=parallelism, startup=self.settings.worker_startup_seconds)

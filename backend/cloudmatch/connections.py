@@ -7,18 +7,18 @@ from typing import Literal
 from cryptography.fernet import Fernet, MultiFernet, InvalidToken
 from pydantic import Field, SecretStr, model_validator
 from sqlalchemy import select, func
-from .core import AWSDeployment, GCPDeployment, AzureDeployment, BrokerError
+from .core import AWSDeployment, GCPDeployment, AzureDeployment, IBMDeployment, BrokerError
 from .schemas import Contract
 from .database import CloudConnection, Attempt, Part, Task, Asset, uid
 from .providers import AdapterRegistry, AWSAdapter
-from .cloud_jobs import GCPAdapter, AzureAdapter
+from .cloud_jobs import GCPAdapter, AzureAdapter, IBMAdapter, IBM_REGIONS, ibm_client
 from .assets import AssetStore
 from .operations import connection_failure
 
 
 class ConnectionInput(Contract):
     name: str = Field(min_length=1, max_length=120)
-    provider: Literal["aws", "gcp", "azure"]
+    provider: Literal["aws", "gcp", "azure", "ibm"]
     region: str = Field(pattern=r"^[a-z0-9][a-z0-9-]{1,60}$")
     deployment: dict
     credentials: dict[str, SecretStr]
@@ -30,11 +30,11 @@ class ConnectionInput(Contract):
     def provider_contract(self):
         if not self.name.strip():
             raise ValueError("Connection name cannot be blank")
-        model = {"aws": AWSDeployment, "gcp": GCPDeployment, "azure": AzureDeployment}[self.provider]
+        model = {"aws": AWSDeployment, "gcp": GCPDeployment, "azure": AzureDeployment, "ibm": IBMDeployment}[self.provider]
         if set(self.deployment) - set(model.model_fields):
             raise ValueError("Unknown cloud deployment setting")
         self.deployment = model.model_validate(self.deployment).model_dump(mode="json")
-        required = {"aws": {"access_key_id", "secret_access_key"}, "gcp": {"service_account_json"}, "azure": {"tenant_id", "client_id", "client_secret"}}[self.provider]
+        required = {"aws": {"access_key_id", "secret_access_key"}, "gcp": {"service_account_json"}, "azure": {"tenant_id", "client_id", "client_secret"}, "ibm": {"api_key"}}[self.provider]
         if not required.issubset(self.credentials) or set(self.credentials) - required - ({"session_token"} if self.provider == "aws" else set()):
             raise ValueError("Provide only the required scoped credentials for this provider")
         if any(not value.get_secret_value() or len(value.get_secret_value()) > 16000 for value in self.credentials.values()):
@@ -43,6 +43,8 @@ class ConnectionInput(Contract):
             raise ValueError("The combined credential payload exceeds 16 KiB")
         if self.provider != "aws" and self.artifact_bucket:
             raise ValueError("The current versioned artifact protocol requires AWS S3")
+        if self.provider == "ibm" and self.region not in IBM_REGIONS:
+            raise ValueError("Choose a supported IBM Code Engine region")
         if self.provider == "gcp":
             try:
                 info = json.loads(self.credentials["service_account_json"].get_secret_value())
@@ -122,16 +124,16 @@ def decrypt(settings, row):
 @contextmanager
 def workspace_runtime(db, settings, project, *, check=False):
     """One request/tick owns and closes its clients; credentials never enter global state."""
-    registry = AdapterRegistry(settings.model_copy(update={"execution_mode": "disabled", "aws_deployments": {}, "gcp_deployments": {}, "azure_deployments": {}}))
+    registry = AdapterRegistry(settings.model_copy(update={"execution_mode": "disabled", "aws_deployments": {}, "gcp_deployments": {}, "azure_deployments": {}, "ibm_deployments": {}}))
     registry.mode = settings.execution_mode
-    values = {key + "_deployments": {} for key in ("aws", "gcp", "azure")}
+    values = {key + "_deployments": {} for key in ("aws", "gcp", "azure", "ibm")}
     values.update(artifact_bucket="", artifact_region="ap-south-1")
     store = None
     try:
         for row in rows(db, project):
             identifier = row.provider + ":" + row.region
             config = row.configuration
-            model = {"aws": AWSDeployment, "gcp": GCPDeployment, "azure": AzureDeployment}[row.provider]
+            model = {"aws": AWSDeployment, "gcp": GCPDeployment, "azure": AzureDeployment, "ibm": IBMDeployment}[row.provider]
             deployment = model(**config["deployment"])
             values[row.provider + "_deployments"][row.region] = deployment
             try:
@@ -148,6 +150,10 @@ def workspace_runtime(db, settings, project, *, check=False):
                     client = session.client("ecs", config=Config(connect_timeout=5, read_timeout=15, retries={"total_max_attempts": 2}))
                     registry.clients.append(client)
                     adapter = AWSAdapter(client, deployment)
+                elif row.provider == "ibm":
+                    client = ibm_client(secret["api_key"], row.region)
+                    registry.clients.append(client.get_http_client())
+                    adapter = IBMAdapter(client, row.region, deployment)
                 else:
                     import httpx
                     client = httpx.Client(timeout=15, follow_redirects=False, trust_env=False)

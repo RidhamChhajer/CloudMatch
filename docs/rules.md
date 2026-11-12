@@ -2,6 +2,9 @@
 
 ## Product invariants
 
+- Cloud accounts are optional for analysis/public-price recommendations and required for execution. Do not gate recommendations on credentials or call estimated performance measured.
+
+
 - One task is analysed for valid parts/dependencies. Multi-cloud plans must use distinct providers, but the planner must not force splitting or distribution when a valid single-cloud plan is better.
 - Compare first, user chooses, explicit approval next, cloud execution last. No automatic paid allocation.
 - Developer code/container/workflow intake is primary; datasets are optional workload inputs. Never promise automatic safe splitting of unknown code.

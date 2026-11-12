@@ -28,7 +28,7 @@ def client(tmp_path, monkeypatch):
     monkeypatch.setenv("CLOUDMATCH_DATABASE_URL", url)
     config = Config(str(Path(__file__).resolve().parents[1] / "alembic.ini"))
     command.upgrade(config, "head")
-    app = create_app(Settings(database_url=url, api_key="test-workspace-" + "x" * 32, workspace_clouds=False, self_service_signup=False, connection_keys="", aws_deployments={}, gcp_deployments={}, azure_deployments={}, worker_callback_url="https://broker.example", worker_country_code="IN"), monitor=False)
+    app = create_app(Settings(database_url=url, api_key="test-workspace-" + "x" * 32, workspace_clouds=False, self_service_signup=False, connection_keys="", aws_deployments={}, gcp_deployments={}, azure_deployments={}, ibm_deployments={}, worker_callback_url="https://broker.example", worker_country_code="IN"), monitor=False)
     try:
         with TestClient(app, headers={"X-API-Key": app.state.settings.api_key}) as client:
             yield client

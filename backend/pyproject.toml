@@ -13,6 +13,7 @@ test = ["pytest>=8,<10"]
 aws = ["boto3[crt]>=1.35,<2"]
 gcp = ["google-auth[requests]>=2.35,<3"]
 azure = ["azure-identity>=1.19,<2"]
+ibm = ["ibm-code-engine-sdk==6.0.7"]
 deploy = ["supervisor==4.3.0; sys_platform != 'win32'"]
 
 [tool.setuptools.packages.find]

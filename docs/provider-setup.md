@@ -49,7 +49,7 @@ Official provider references: https://docs.aws.amazon.com/AmazonECS/latest/devel
 
 1. New task defaults to Container image. Enter an immutable registry image@sha256 digest, the executable and arguments one per line, CPU/RAM, estimated work and timeout. Data is optional; your program may access external storage through its configured runtime identity. Do not place secrets in arguments or general parameters.
 2. Analyze task. A native container remains one executable unless a valid supported workflow/strategy describes independent work. CloudMatch does not infer arbitrary parallelism or secretly generate code.
-3. Compare plans across the connected compatible destinations. Review declared timing, public CPU/memory price evidence, missing costs, readiness and fair single-cloud alternatives. Savings are estimated compute differences against the lowest-compute eligible single-cloud baseline, not actual invoice savings. Zero/negative/unavailable savings are legitimate outcomes.
+3. Compare plans across fresh-priced catalog destinations without connecting cloud accounts. Execution requires compatible connected profiles. Review declared timing, public CPU/memory price evidence, missing costs, readiness and fair single-cloud alternatives. Savings are estimated compute differences against the lowest-compute eligible single-cloud baseline, not actual invoice savings. Zero/negative/unavailable savings are legitimate outcomes.
 4. Select/review a persisted plan and explicitly approve. Preparing/analyzing/comparing starts zero workload compute. Required unverifiable total budgets/deadlines block allocation. Strict residency constraints also block native jobs because their program-managed external data locations cannot be verified; registered pinned-artifact workflows provide the bounded location-aware route. The USD 0.50 default declared compute-exposure policy is not an invoice cap.
 5. Track provider-confirmed progress and exact execution IDs. A native container exit is distinct from verified artifact output; inspect its native cloud logs and external output destination. Artifact programs additionally support verified integrated downloads and captured private logs in CloudMatch.
 6. Cancel if necessary. Sleeping hosting delays coordination; provider-side runtime limits remain necessary. Incurred charges are not reversed. Uncertain submissions require exact provider-ID reconciliation in advanced stage details, never a replacement run.
@@ -72,3 +72,19 @@ Advanced API clients can submit an explicit validated workflow of native nodes w
 ## Costs and acceptance
 
 Customer accounts pay for execution, builds, storage, registry, networking and logs. Platform hosting/database usage has separate free allowances/limits. No account connection, public-price estimate, local test or SDK fixture establishes live acceptance or guaranteed savings. Keep execution disabled until the deployed login, workspace isolation, storage/callbacks, each advertised executor and a bounded test budget are verified.
+
+
+## IBM Cloud Code Engine
+
+Public USD price comparison requires no IBM account or API key. Supported catalog regions are us-south (Dallas), eu-de (Frankfurt) and jp-tok (Tokyo). CPU and memory prices come from IBM Global Catalog, excluding account-specific free allowances and discounts. Runtime remains a declared estimate. A conservative 60-second planning floor is used; it is not a verified IBM invoice minimum.
+
+For execution only:
+
+1. Use an IBM account enabled for Code Engine billing. A login alone does not grant execution; review billing and free allowances before enabling a plan. CloudMatch never enables billing automatically.
+2. Create a Code Engine project in a supported region. Create a base job without running it: task mode, one array index, zero retries, finite timeout, approved CPU/RAM and runtime identity.
+3. Create a service ID with access scoped to that project, sufficient to read the base job and create/read/delete its job runs. Generate its API key and keep it private. Do not use an account-owner API key.
+4. In Cloud connections, select IBM Cloud, enter the region, project UUID, base job name and service ID API key. Save, then Check access. This reads the definition; it starts no job.
+5. Recompare your task after connecting. IBM uses decimal GB: a 2G profile supplies less than 2 GiB. Select a base profile with at least the requested RAM; CloudMatch quotes its full allocated memory.
+6. Review the plan and explicitly allocate. Runs copy the reviewed configuration with an attempt-unique identity, one instance, zero retries and a bounded runtime. Cancellation deletes the exact run; charges already incurred remain. Native results/logs stay in your program's configured destinations and IBM console.
+
+SDK/HTTP contract tests are not live IBM acceptance. An authorized small run and cancellation check remain required before advertising verified IBM execution.

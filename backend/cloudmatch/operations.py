@@ -4,7 +4,7 @@ from .core import BrokerError
 from .database import now
 
 
-PROVIDERS = ("aws", "gcp", "azure")
+PROVIDERS = ("aws", "gcp", "azure", "ibm")
 
 
 def templates(registry):
@@ -24,10 +24,13 @@ def templates(registry):
             limits = container["resources"]["limits"] if provider == "gcp" else container["resources"]
             cpu, memory = float(limits["cpu"]), float(memory_gib(limits["memory"]))
             command = container.get("command", []) + container.get("args", [])
-            name = adapter.name.rsplit("/", 1)[-1] if provider == "gcp" else adapter.definition.get("name", adapter.url.split("/")[-1])
+            name = adapter.name if provider == "ibm" else adapter.name.rsplit("/", 1)[-1] if provider == "gcp" else adapter.definition.get("name", adapter.url.split("/")[-1])
         environment = container.get("environment", []) if provider == "aws" else container.get("env", [])
         protocol = next((item.get("value") for item in environment if item.get("name") == "CLOUDMATCH_WORKER_PROTOCOL"), None)
         revision = adapter.task_definition if provider == "aws" else adapter.definition.get("etag", name)
+        if provider == "ibm":
+            import hashlib, json
+            revision = hashlib.sha256(json.dumps({key: adapter.definition.get(key) for key in (*adapter.fields, "run_mode", "scale_array_spec", "scale_retry_limit", "scale_max_execution_time")}, sort_keys=True).encode()).hexdigest()
         result.append({"protocol": protocol, "revision": revision, "id": identifier, "provider": provider, "region": region, "name": name,
             "provider_timeout_seconds": adapter.definition.get("properties", {}).get("configuration", {}).get("replicaTimeout") if provider == "azure" else None,
             "connection_id": getattr(adapter, "connection_id", None), "connection_revision": getattr(adapter, "connection_revision", None),
@@ -37,16 +40,18 @@ def templates(registry):
 
 def connection_failure(error):
     name = type(error).__name__
-    code = getattr(error, "response", {}).get("Error", {}).get("Code", "")
+    response = getattr(error, "response", {})
+    code = response.get("Error", {}).get("Code", "") if isinstance(response, dict) else ""
+    status = getattr(error, "status_code", None)
     if isinstance(error, ModuleNotFoundError):
         state, message = "sdk_missing", "Install the provider's optional SDK in the API environment."
-    elif code in ("AccessDenied", "AccessDeniedException", "UnauthorizedOperation") or "HTTP 403" in str(error):
+    elif code in ("AccessDenied", "AccessDeniedException", "UnauthorizedOperation") or status == 403 or "HTTP 403" in str(error):
         state, message = "permission_denied", "The identity cannot read this job. Check its scoped cloud permissions."
-    elif code in ("ExpiredToken", "ExpiredTokenException", "InvalidClientTokenId") or name in ("TokenRetrievalError", "UnauthorizedSSOTokenError") or "HTTP 401" in str(error):
+    elif code in ("ExpiredToken", "ExpiredTokenException", "InvalidClientTokenId") or status == 401 or name in ("TokenRetrievalError", "UnauthorizedSSOTokenError") or "HTTP 401" in str(error):
         state, message = "credentials_expired", "Sign in again on the API host, then retry this check."
     elif name in ("NoCredentialsError", "ProfileNotFound", "DefaultCredentialsError", "CredentialUnavailableError", "ClientAuthenticationError"):
         state, message = "credentials_missing", "The API cannot read cloud credentials. Sign in on its host or configure a workload identity."
-    elif "NotFound" in code or "HTTP 404" in str(error):
+    elif "NotFound" in code or status == 404 or "HTTP 404" in str(error):
         state, message = "resource_missing", "The configured cloud job was not found. Check its region and identifier."
     else:
         state, message = "configuration_error", "The connection could not be verified. Check the job definition, network and API server logs."

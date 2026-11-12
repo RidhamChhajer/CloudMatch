@@ -28,6 +28,11 @@ class AzureDeployment(BaseModel):
     job: str = Field(pattern=r"^[a-zA-Z0-9_-]+$")
 
 
+class IBMDeployment(BaseModel):
+    project: str = Field(pattern=r"^[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}$")
+    job: str = Field(pattern=r"^[a-z](?:[a-z0-9-]{0,61}[a-z0-9])?$")
+
+
 class Settings(BaseSettings):
     model_config = SettingsConfigDict(env_prefix="CLOUDMATCH_", env_file=ROOT / ".env", extra="ignore")
     database_url: str = "sqlite:///./cloudmatch.db"
@@ -62,6 +67,8 @@ class Settings(BaseSettings):
     aws_deployments: dict[str, AWSDeployment] = Field(default_factory=dict)
     gcp_deployments: dict[str, GCPDeployment] = Field(default_factory=dict)
     azure_deployments: dict[str, AzureDeployment] = Field(default_factory=dict)
+    ibm_deployments: dict[str, IBMDeployment] = Field(default_factory=dict)
+    ibm_api_key: SecretStr = SecretStr("")
     worker_callback_url: str = Field(default_factory=lambda: os.environ.get("RENDER_EXTERNAL_URL", ""))
     worker_country_code: str = Field("", pattern=r"^([A-Z]{2})?$")
     worker_startup_seconds: int = Field(60, ge=1, le=600)

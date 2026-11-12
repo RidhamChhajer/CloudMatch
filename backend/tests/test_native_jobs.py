@@ -88,3 +88,34 @@ def test_native_gcp_uses_attempt_unique_job_and_azure_uses_frozen_execution_over
     with httpx.Client(transport=httpx.MockTransport(azure)) as client:
         adapter=AzureAdapter(client,lambda:"token","centralindia",AzureDeployment(subscription="sub",resource_group="group",job="base"))
         assert "/executions/" in adapter.submit(SimpleNamespace(id="attempt"),WorkloadInput(name="Native",container_image=IMAGE,command=["python","app.py"],protocol="native-v1",timeout_seconds=60))
+
+
+def test_recommendations_need_no_accounts_but_approval_does(identity_client, monkeypatch):
+    from test_identity import login_cookie
+    from cloudmatch.database import Attempt, CloudConnection, Membership
+    from sqlalchemy import select, func
+    client = identity_client
+    login_cookie(client)
+    settings = client.app.state.settings
+    settings.workspace_clouds = True
+    # Use an approver so rejection proves missing execution readiness, not role denial.
+    with client.app.state.sessions() as db:
+        db.scalar(select(Membership).where(Membership.subject == "alice")).role = "administrator"
+        db.commit()
+        assert db.scalar(select(func.count()).select_from(CloudConnection)) == 0
+    monkeypatch.setattr(client.app.state.signals, "candidates", lambda job: [
+        {"id": provider + ":region", "provider": provider, "region": "region", "country_code": "US", "cost": rate,
+         "provenance": {"cost": {"source": "public_price_api", "stale": False, "observed_at": "2026-11-12T00:00:00Z"}}}
+        for provider, rate in (("aws", .001), ("azure", .002), ("ibm", .003))])
+    task = client.post("/api/v1/tasks", json={"name": "Unconnected comparison", "objective": "Run our finite application", "container": {"image": IMAGE, "command": ["python", "main.py"], "estimated_seconds": 60}}).json()
+    result = client.post(f"/api/v1/tasks/{task['id']}/compare")
+    assert result.status_code == 200, result.text
+    plans = result.json()["task"]["plans"]
+    assert {a["provider"] for p in plans for a in p["snapshot"]["assignments"]} == {"aws", "azure", "ibm"}
+    assert all(not p["snapshot"]["allocatable"] for p in plans)
+    assert all(p["snapshot"]["estimated_savings"] is not None for p in plans)
+    assert all(not b["execution_ready"] for p in plans for b in p["snapshot"]["baselines"])
+    denied = client.post(f"/api/v1/tasks/{task['id']}/approve", json={"plan_id": plans[0]["id"]})
+    assert denied.status_code == 409, denied.text
+    with client.app.state.sessions() as db:
+        assert db.scalar(select(func.count()).select_from(Attempt)) == 0
