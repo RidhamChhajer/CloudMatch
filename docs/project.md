@@ -7,13 +7,15 @@ Recommendations require no connected cloud accounts. Use fresh public list price
 
 CloudMatch is intended for real production use, not a demo or portfolio simulation. Production readiness requires the environment-specific security, reliability, operational and live-execution gates in [IMPLEMENTATION.md](../IMPLEMENTATION.md). Current code is not production-ready; supported workload boundaries remain explicit. The supplied demo README is requirements reference only.
 
-## User intent — fixed on 2026-11-12
+## User intent — clarified 2026-11-13
 
-CloudMatch is an automated multi-cloud task planning and execution system for company workloads. The user submits ONE task with its available code/workflow/data and business requirements. The system analyses the task, determines executable parts and their dependencies, compares suitable cloud services/providers for EACH part, recommends a combined allocation, waits for the user's decision, and only then executes the approved plan and returns the overall result.
+CloudMatch's product is workload decomposition, explainable per-part cloud placement and user-approved allocation. Users need cheaper placement and, where safe parallelism exists, shorter elapsed time. Building/training models, judging model quality and presenting business/model outputs are not the core product. Preserve existing artifact verification because orchestration needs verified dependencies; do not build a separate ML results product.
 
-**Submit one task → automatic workload analysis → dependency-aware decomposition → per-part cloud comparison → recommended overall plan → user approval → execution → integrated result.**
+**Submit a developer workload → identify valid executable parts → explain dependencies/concurrency → compare placement plans → review cost/time/compute assumptions → connect selected accounts → explicitly approve allocation → track each part.**
 
-The user must not manually turn a job into cloud-specific task definitions, select a CSV processing operation, decide partition counts or route each part to a provider. Cloud account/worker setup is a one-time operator concern; task-specific resource and routing choices belong to the automation.
+The useful result is an allocation decision: what will run, where, why, which parts overlap, estimated cost/time relative to a fair single-cloud baseline, aggregate compute and execution blockers. Do not present multiple destination cards as parallel execution. Never promise less total computation merely because tasks run concurrently. Unknown performance or transfer costs remain unknown.
+
+The system chooses partitioning/placement; the developer must supply executable semantics. For an independent-item container, supply the real work-item identifiers and an argument contract for processing one item. CloudMatch generates the nodes; users do not hand-write cloud stages or pick a shard count. Unknown code remains intact or needs information. Execution still requires validated accounts and approval.
 
 ## Latest product decisions — developer submissions and user-owned clouds
 
@@ -23,7 +25,7 @@ The primary submission is an existing developer workload: an immutable container
 
 Analyze executable metadata and supported workflow conventions, ask for unresolved entry points/dependencies, and generate valid parts automatically where a strategy exists. Keep an indivisible job intact. A container/repository does not prove safe internal parallelism. Persistent web services, databases and tightly coupled training require dedicated lifecycle/capability support; do not advertise universal task execution.
 
-The intended journey is sign in → connect owned clouds/storage → provide container/repository and run settings → inspect/analyze → review per-part and whole-workflow estimates → explicitly approve → track → retrieve outputs. Show estimated savings against a comparable eligible single-cloud plan, including negative savings and unknown costs. Actual billed savings require separate cost evidence.
+The intended journey is sign in → provide container/repository and run settings → inspect/analyze → review per-part and whole-workflow estimates → connect selected clouds → explicitly approve → track allocation. Show estimated savings against a comparable eligible single-cloud plan, including negative savings and unknown costs. Actual billed savings require separate cost evidence.
 
 The bounded developer path is now coded: self-service personal workspaces, encrypted per-workspace connections, native finite containers, public commit-pinned Dockerfile builds through customer Cloud Build, and scoped artifact storage. Local tests establish the documented contracts only. Private repository consent, arbitrary source-code splitting, cloud-login federation, actual invoice reporting and live provider/deployment acceptance remain outside the delivered claim. Installation-global profiles remain for trusted local/operator mode; hosted mode ignores them.
 
@@ -42,7 +44,7 @@ Engineering, data, media and operations teams submitting existing business workl
 1. One task submission with a description, relevant source/workflow/container and input assets or authorized storage references. Inspect available assets automatically; ask only for missing information that cannot safely be inferred.
 2. Analyse workload type, executable entry points, dependency/environment requirements, data locations, likely parallelism and hard constraints.
 3. Produce a machine-valid execution DAG: each node has a concrete executable, typed inputs/outputs, resources, estimated work and dependencies. Distinguish parallel shards from sequential stages. A written list of plausible stages is not an executable plan.
-4. Automatically select an appropriate registered decomposition strategy for a supported workload. The initial implementation covers approved batch programs and independent CPU ML experiment campaigns; business logic comes from the company's registered program. This is a bounded release, not a CSV-only product or arbitrary-program compiler.
+4. Automatically select an appropriate registered decomposition strategy for a supported workload. The implementation covers declared independent-item native containers, approved batch programs and independent CPU ML experiment campaigns; business logic comes from the company's registered program. This is a bounded release, not a CSV-only product or arbitrary-program compiler.
 5. Compare real compatible cloud destinations per node, preserving dependency/data-residency restrictions. Show cost, runtime/resource assumptions, transfer/storage overhead, missing evidence, uncertainty and rejection reasons.
 6. Recommend a whole-workflow plan with a single-cloud baseline and alternatives. Avoid unnecessary splitting, excessive container startup and expensive data transfers. Explain when one cloud or keeping stages together is the better choice; never force a false savings claim.
 7. Show the user the detected parts, dependency graph, cloud assigned to each part, reasoning and complete estimated trade-off. No manual partition count or raw command fields in the primary experience.

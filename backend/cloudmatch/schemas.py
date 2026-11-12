@@ -159,6 +159,21 @@ class WorkflowGraph(Contract):
 class ContainerJob(Executable):
     protocol: Literal["native-v1"] = "native-v1"
     estimated_seconds: int = Field(60, ge=1, le=86400)
+    independent_items: list[str] = Field(default_factory=list, max_length=32)
+    independence_confirmed: bool = False
+
+    @model_validator(mode="after")
+    def independent_contract(self):
+        if self.independent_items:
+            if not self.independence_confirmed or self.command.count("{item}") != 1 or self.command[0] == "{item}":
+                raise ValueError("Independent items require confirmed independence and one complete {item} argument after the executable")
+            if any(not item.strip() or len(item) > 2048 or "\x00" in item for item in self.independent_items):
+                raise ValueError("Work items must be bounded nonempty literal identifiers")
+            if len(set(self.independent_items)) != len(self.independent_items):
+                raise ValueError("Duplicate work items would execute twice; supply unique identifiers")
+        elif "{item}" in self.command or self.independence_confirmed:
+            raise ValueError("Supply independent items or remove the independent-item contract")
+        return self
 
     @model_validator(mode="after")
     def timing(self):

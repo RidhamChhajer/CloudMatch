@@ -37,3 +37,31 @@ def test_mixed_cloud_dependencies_expose_transfer_uncertainty_and_missing_capabi
     assert schedule_workflow(graph, choices, only_provider="aws") is None
     choices["prepare"] = []
     assert build_workflow_plans(graph, choices, TaskSubmission(name="Task", objective="Process records and integrate outputs")) == []
+
+
+def test_decision_evidence_separates_parallelism_from_compute():
+    graph = WorkflowGraph.model_validate(graph_spec())
+    choices = candidates(graph)
+    parallel = schedule_workflow(graph, choices, startup=0, parallelism=2)
+    serial = schedule_workflow(graph, choices, startup=0, parallelism=1)
+    assert parallel["peak_parallel_workers"] == 2
+    assert serial["peak_parallel_workers"] == 1
+    assert parallel["estimated_seconds_excluding_transfer"] < serial["estimated_seconds_excluding_transfer"]
+    assert parallel["compute_footprint"] == serial["compute_footprint"]
+    assert parallel["compute_footprint"]["vcpu_seconds"] == sum(n.executable.resources.cpu_cores * n.estimated_seconds for n in graph.nodes)
+    plans = build_workflow_plans(graph, choices, TaskSubmission(name="Task", objective="Allocate independent processing work"))
+    assert sum(p["recommended"] for p in plans) == 1
+    assert plans[0]["compute_usd"] == min(p["compute_usd"] for p in plans)
+    assert all(a["placement_reason"] for p in plans for a in p["assignments"])
+
+
+def test_multi_cloud_is_recommended_only_when_rates_justify_it():
+    graph = WorkflowGraph.model_validate(graph_spec())
+    choices = candidates(graph)
+    for node, options in choices.items():
+        for option in options:
+            option["cost_per_second"] = .001 if (option["provider"] == "gcp") == (node == "trial-b") else .01
+    plans = build_workflow_plans(graph, choices, TaskSubmission(name="Task", objective="Allocate heterogeneous company stages"), startup=0)
+    assert {a["provider"] for a in plans[0]["assignments"]} == {"aws", "gcp"}
+    assert plans[0]["estimated_savings"]["compute_usd"] > 0
+    assert plans[0]["peak_parallel_workers"] == 2

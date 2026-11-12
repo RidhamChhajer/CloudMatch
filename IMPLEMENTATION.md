@@ -276,3 +276,28 @@ These sources inform engineering controls. They do not certify CloudMatch, guara
 ## Account-free recommendations and IBM extension
 
 Public-price analysis/comparison is available before customer cloud setup. Keep advisory single-cloud estimates and execution readiness separate; connect profiles and recompare before allocating. No source build runs during comparison. IBM Code Engine uses the existing provider lifecycle and official SDK in three supported regions, with supported resource profiles, frozen standalone runs and account-scoped credentials. Implementation/fixture gates pass; IBM live create/status/cancel acceptance remains pending and is not replaced by local tests. See docs/provider-setup.md and docs/progress.md for setup and evidence.
+
+
+## Allocation-first implementation — 2026-11-13
+
+This plan refines the current implementation in place. No new stack, alternate app, phase directories or removal of historical jobs.
+
+### Phase A — fixed product contract
+- Main user output: executable parts/dependencies, per-part destinations/reasons, cost-only savings with fair baselines, concurrency, aggregate compute and allocation blockers.
+- No ML model-quality dashboard. Retain existing dependency artifact verification and operational logs.
+- Acceptance: docs/project.md and docs/rules.md agree; planning does not require connected accounts; runtime and total-compute claims remain qualified.
+
+### Phase B — decision evidence
+- Extend the existing planner snapshots with workload compute footprint, actual scheduled peak concurrency and placement reasons.
+- Rank recommendations by estimated compute cost, then estimated elapsed time. Show when the recommendation uses one cloud; do not force multi-cloud distribution or imply a measured speed advantage.
+- Replace misleading single-stage parallel titles. Existing snapshots remain readable through optional frontend fields.
+- Acceptance: single-stage plan never claims parallel work; dependencies prevent overlap; mixed-resource case selects multiple providers only when their rates justify it. Exact CPU/RAM-second arithmetic and baseline comparisons are covered.
+
+### Phase C — safe independent-item decomposition and review
+- Extend the existing native container contract with bounded independent work-item identifiers. Developer explicitly declares independence and places {item} as a complete command argument after the executable. Substitute one literal argument, never evaluate item text as shell/code.
+- Generate one native node per real item automatically, with deterministic identities, no invented tasks or manual shard counts. Keep ordinary containers unchanged. Reject unsafe/incomplete/oversized contracts before planning.
+- Use existing form primitives for optional item input. Display decomposition reason, dependencies, estimated start/finish per part, peak concurrency, aggregate compute and readiness. Expose the actual command in advanced details.
+- Acceptance: API decomposition, literal argument preservation, validation failures, no cloud submissions during comparison, approval gates and browser submission/review. Run affected backend tests, typecheck, production build and a small browser journey. Live multi-cloud acceptance requires two authorized accounts and approval for that workload; do not fabricate it.
+
+### Release gate
+Preserve history/secrets, no migration needed for JSON specifications/snapshots, verify existing tests, record outcomes/limits in docs/progress.md. Publishing must keep execution disabled unless separately authorized. GCP catalog configuration, production sleep/recovery and real multi-cloud runs remain independent open gates.

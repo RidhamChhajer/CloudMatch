@@ -38,6 +38,7 @@ def schedule_workflow(graph, choices, *, objective="cost", only_provider=None, p
             "connection_id": candidate.get("connection_id"), "connection_revision": candidate.get("connection_revision"),
             "cost_per_second": candidate["cost_per_second"], "billing_floor_seconds": candidate["billing_floor_seconds"],
             "execution_ready": candidate["execution_ready"], "evidence": candidate["evidence"]})
+        assignments[-1]["placement_reason"] = f"{objective.capitalize()} scheduling selected this destination from {len(candidates)} eligible option(s): ${float(price):.6f} CPU/RAM estimate for {node.estimated_seconds}s work + {startup}s startup; execution readiness is separate"
         assignments[-1]["execution_fingerprint"] = candidate.get("execution_fingerprint")
     transfers = []
     for node in graph.nodes:
@@ -45,7 +46,10 @@ def schedule_workflow(graph, choices, *, objective="cost", only_provider=None, p
             if binding.node_id and assigned[binding.node_id]["id"] != assigned[node.id]["id"]:
                 transfers.append({"from_node": binding.node_id, "to_node": node.id, "input": port, "maximum_bytes": binding.maximum_bytes,
                     "cost_usd": None, "duration_seconds": None, "reason": "No verified inter-destination transfer price or throughput observation"})
+    peak = max(sum(item["estimated_start_seconds"] <= point < item["estimated_finish_seconds"] for item in assignments) for point in {item["estimated_start_seconds"] for item in assignments})
     return {"assignments": assignments, "compute_usd": float(sum((Decimal(str(item["compute_usd"])) for item in assignments), Decimal(0))),
+        "peak_parallel_workers": peak,
+        "compute_footprint": {"vcpu_seconds": sum(node.executable.resources.cpu_cores * (startup + node.estimated_seconds) for node in graph.nodes), "gib_seconds": sum(node.executable.resources.memory_gb * (startup + node.estimated_seconds) for node in graph.nodes), "basis": "Requested resources times declared work plus startup; allocated profiles can be larger. Not measured consumption"},
         "estimated_seconds_excluding_transfer": max(finish.values()), "transfers": transfers, "global_parallelism": parallelism,
         "nonlocal_storage_stages": sum(not candidate.get("storage_local") for candidate in assigned.values()),
         "storage_handoffs": {"read_maximum_bytes": sum(binding.maximum_bytes for node in graph.nodes for binding in node.inputs.values()),
@@ -72,6 +76,10 @@ def build_workflow_plans(graph, choices, specification, *, ttl=600, parallelism=
         if key in seen:
             continue
         seen.add(key)
+        if len(graph.nodes) == 1:
+            title = "Single-task placement" if plan["execution_ready"] else "Advisory single-task placement"
+        elif plan["peak_parallel_workers"] == 1:
+            title = "Sequential placement" if plan["execution_ready"] else "Advisory sequential placement"
         unknown = ["Every shared-S3 read/write and cross-cloud round trip, including co-located stages", "Coordinator output-verification reads and downloads", "Artifact retention/storage and object requests", "Registry, public IPv4/NAT and log charges"]
         if all(node.executable.protocol == "native-v1" for node in graph.nodes):
             unknown = ["Program-managed external inputs/outputs, network and storage", "Registry, public IPv4/NAT and log charges"]
@@ -96,5 +104,11 @@ def build_workflow_plans(graph, choices, specification, *, ttl=600, parallelism=
             "compute_usd": round(baseline["compute_usd"] - result["compute_usd"], 8),
             "percent": round(100 * (baseline["compute_usd"] - result["compute_usd"]) / baseline["compute_usd"], 2) if baseline["compute_usd"] > 0 else None,
             "scope": "Compute estimate only against the lowest-compute single-cloud parallel baseline; execution readiness is reported separately. Excludes unpriced costs and is not billed savings"}
-    return sorted(results, key=lambda plan: (plan["nonlocal_storage_stages"], plan["compute_usd"], plan["estimated_seconds_excluding_transfer"], plan["title"]))
+    results.sort(key=lambda plan: (plan["compute_usd"], plan["estimated_seconds_excluding_transfer"], plan["nonlocal_storage_stages"], plan["title"]))
+    for index, result in enumerate(results):
+        providers = {item["provider"] for item in result["assignments"]}
+        result["recommended"] = index == 0
+        result["placement_summary"] = ("One cloud" if len(providers) == 1 else str(len(providers)) + " clouds") + "; " + str(len(graph.nodes)) + " executable part(s); " + str(result["peak_parallel_workers"]) + " peak concurrent worker(s)"
+        result["recommendation_reason"] = "Lowest estimated CPU/RAM cost among generated alternatives; transfer, storage and actual performance remain unverified" if index == 0 else "Alternative placement; compare estimated compute cost, schedule and readiness"
+    return results
 

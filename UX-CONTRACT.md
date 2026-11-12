@@ -48,3 +48,10 @@ Program logs are private, bounded and redacted, fetched explicitly under attempt
 Requests and lists are bounded; duplicate mutations are disabled while pending. Stale reads are ignored, readable saved data is retained after a failed refresh, and selected-task polling preserves context. Active tasks protect their assets; a live upload URL delays deletion for five minutes. Deletion requires an app-owned confirmation and server acknowledgment.
 
 Shared controls own focus, keyboard behavior, hover/pressed/disabled/busy states, errors and reduced motion. Semantic tables scroll locally. The mobile document remains naturally scrollable; navigation wraps and log regions own their overflow. Images are decorative and do not carry the only instructions.
+
+
+## Allocation-first review
+
+The primary output is the decomposition and allocation decision. Native independent-item intake uses existing Field controls and ContainerJob validation: unique bounded item identifiers, a literal {item} argument and explicit independence confirmation. No per-cloud stage authoring or manual partition count. Missing independence/contract blocks submission with preserved input.
+
+Review explains why the task stays intact or splits, each generated part's executable/dependencies, its assigned cloud, estimated start/finish and readiness. A recommendation is explicitly lowest estimated CPU/RAM cost among generated alternatives, never guaranteed cheapest total cost. Requested vCPU/GiB-seconds and scheduled peak concurrency are separate from elapsed time. Single-stage plans never claim parallelism. Older plan snapshots omit new optional evidence without breaking display. Existing outputs/logs stay available as operational details; do not add ML/model-quality flows.

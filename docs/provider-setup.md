@@ -88,3 +88,14 @@ For execution only:
 6. Review the plan and explicitly allocate. Runs copy the reviewed configuration with an attempt-unique identity, one instance, zero retries and a bounded runtime. Cancellation deletes the exact run; charges already incurred remain. Native results/logs stay in your program's configured destinations and IBM console.
 
 SDK/HTTP contract tests are not live IBM acceptance. An authorized small run and cancellation check remain required before advertising verified IBM execution.
+
+
+## Automatically allocate independent container work items
+
+Use this when your existing program accepts one independent item identifier per invocation: for example an object path or processing batch ID. It is not arbitrary program splitting. Your executable must already understand the item and avoid conflicting shared writes.
+
+1. In New task, provide the immutable container and normal run arguments. Put {item} on its own argument line after the executable; for example python, process.py, --item, {item}, one per line.
+2. Supply real independent work-item identifiers, one per line (up to 32). Confirm they need no other item's results and cannot overwrite shared outputs. No manual shard count or cloud assignment is needed.
+3. Set CPU/RAM, estimated work and runtime limit per item. Analyze generates one executable part per item. Without the item contract the container stays intact.
+4. Compare without cloud connections. Inspect placement, estimated schedule, requested compute footprint, unknown costs and single-cloud alternatives. Identical items may all belong on one cloud; distribution alone is not a saving.
+5. Connect compatible selected accounts, recompare and explicitly approve. Existing coordinator concurrency limits apply. Execution and live cross-cloud acceptance remain separate from a successful comparison.

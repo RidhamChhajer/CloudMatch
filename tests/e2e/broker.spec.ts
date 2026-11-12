@@ -4,7 +4,7 @@ async function fixture(page: Page, oidc = false) {
   const state = {starts: 0, uploaded: false, status: "ready_to_compare", task: undefined as any, projectReads: [] as string[]};
   const executable = {image: "registry.example/worker@sha256:" + "a".repeat(64), command: ["python", "-m", "program"], resources: {cpu_cores: 1, memory_gb: 2, timeout_seconds: 900}};
   const nodes = [{id: "prepare", label: "Prepare dataset", task_type: "preparation", inputs: {dataset: {asset_id: "asset", node_id: null}}, outputs: {data: {format: "csv", maximum_bytes: 1000}}, depends_on: [], estimated_seconds: 30, executable}, {id: "integrate", label: "Create final report", task_type: "integration", inputs: {data: {node_id: "prepare", output: "data"}}, outputs: {result: {format: "json", maximum_bytes: 1000}}, depends_on: [], estimated_seconds: 30, executable}];
-  const plan = {id: "plan", snapshot: {title: "Configured workflow", comparison_id: "comparison", assignments: nodes.map((node, i) => ({node_id: node.id, provider: i ? "gcp" : "aws", region: "region", candidate_id: (i ? "gcp" : "aws") + ":region", compute_usd: .001, execution_ready: true, evidence: {source: "public_price_api", observed_at: "2026-11-12T00:00:00Z", executor: "configured_definition_matches", source_url: null}})), compute_usd: .002, estimated_seconds_excluding_transfer: 120, expires_at: "2099-01-01T00:00:00Z", graph_sha256: "test-only", allocatable: true, allocation_blockers: [], unknown_costs: ["Transfer and storage"], cost_scope: "CPU and memory only", budget_status: "not_set", deadline_status: "not_set", timing_source: "Operator estimates", method: "Bounded list scheduling", baselines: [{provider: "aws", compute_usd: .003, estimated_seconds_excluding_transfer: 120, global_parallelism: 2}], transfers: []}};
+  const plan = {id: "plan", snapshot: {recommended: true, peak_parallel_workers: 1, compute_footprint: {vcpu_seconds: 120, gib_seconds: 240, basis: "Isolated declared fixture"}, placement_summary: "2 clouds; 2 executable parts; 1 peak concurrent worker", recommendation_reason: "Lowest estimated CPU/RAM cost among generated alternatives", title: "Configured workflow", comparison_id: "comparison", assignments: nodes.map((node, i) => ({node_id: node.id, provider: i ? "gcp" : "aws", region: "region", candidate_id: (i ? "gcp" : "aws") + ":region", compute_usd: .001, execution_ready: true, evidence: {source: "public_price_api", observed_at: "2026-11-12T00:00:00Z", executor: "configured_definition_matches", source_url: null}})), compute_usd: .002, estimated_seconds_excluding_transfer: 120, expires_at: "2099-01-01T00:00:00Z", graph_sha256: "test-only", allocatable: true, allocation_blockers: [], unknown_costs: ["Transfer and storage"], cost_scope: "CPU and memory only", budget_status: "not_set", deadline_status: "not_set", timing_source: "Operator estimates", method: "Bounded list scheduling", baselines: [{provider: "aws", compute_usd: .003, estimated_seconds_excluding_transfer: 120, global_parallelism: 2}], transfers: []}};
   const task = () => ({...state.task, status: state.status, approved_plan_id: state.starts ? "plan" : null, plans: state.status === "planned" || state.starts ? [plan] : [], parts: state.starts ? nodes.map((node, i) => ({id: "part-" + i, position: i + 1, node_key: node.id, status: state.status === "succeeded" ? "succeeded" : "running", attempts: []})) : [], completed_parts: state.status === "succeeded" ? 2 : 0, result_available: state.status === "succeeded"});
   await page.route("https://objects.example/**", route => route.fulfill({status: 200, headers: {"access-control-allow-origin": "*", "access-control-allow-headers": "*", "content-disposition": 'attachment; filename="result.json"'}, contentType: "application/json", body: '{"sum":6}'}));
   await page.route("**/api/v1/**", async route => {
@@ -20,7 +20,7 @@ async function fixture(page: Page, oidc = false) {
       const specification = request.postDataJSON();
       if (specification.asset_ids.length) expect(state.uploaded).toBe(true);
       state.status = specification.program_id || specification.container ? "ready_to_compare" : "needs_information";
-      state.task = {id: "task", name: specification.name, specification, created_at: "2026-11-12T00:00:00Z", analysis: {status: state.status, classification: specification.container ? {family:"container"} : specification.program_id ? {family: "batch"} : undefined, graph: specification.program_id || specification.container ? {nodes} : null, questions: specification.program_id || specification.container ? [] : [{field: "program_id", message: "Select an approved program containing your actual model or processing code."}], facts: []}};
+      state.task = {id: "task", name: specification.name, specification, created_at: "2026-11-12T00:00:00Z", analysis: {status: state.status, classification: specification.container ? {family:"container"} : specification.program_id ? {family: "batch"} : undefined, graph: specification.container?.independent_items?.length ? {nodes: specification.container.independent_items.map((item: string, i: number) => ({...nodes[0], id: `item-${i+1}`, label: `Work item ${i+1}: ${item}`, inputs: {}, outputs: {}, executable: {...specification.container, command: specification.container.command.map((arg: string) => arg === "{item}" ? item : arg)}}))} : specification.program_id || specification.container ? {nodes} : null, questions: specification.program_id || specification.container ? [] : [{field: "program_id", message: "Select an approved program containing your actual model or processing code."}], facts: []}};
       return route.fulfill({status: 201, json: task()});
     }
     if (path === "/tasks") return route.fulfill({json: state.task ? [{...task(), family: state.task.analysis.classification?.family || null, kind: "workflow"}] : []});
@@ -53,6 +53,8 @@ test("real file intake, generated dependency view, explicit approval and final d
   await expect(page.getByText("After: prepare", {exact: true})).toBeVisible();
   expect(state.starts).toBe(0);
   await page.getByRole("button", {name: "Compare plans", exact: true}).click();
+  await expect(page.getByText("No parallel overlap in this plan.", {exact: true})).toBeVisible();
+  await expect(page.getByText("Requested compute footprint:", {exact: false})).toBeVisible();
   await page.getByRole("button", {name: "Review plan", exact: true}).click();
   await page.getByRole("button", {name: "Allocate workflow", exact: true}).click();
   await expect(page.getByRole("dialog")).toContainText("not an invoice cap");
@@ -193,4 +195,24 @@ test("IBM connection can be saved with a masked key without launching jobs", asy
   expect(state.starts).toBe(0);
   await page.setViewportSize({width: 390, height: 844});
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
+});
+
+
+test("independent item intake validates the contract and generates reviewable parts", async ({page}) => {
+  const state = await fixture(page);
+  await page.goto("/?view=new");
+  await page.getByLabel("Task name", {exact: true}).fill("Process independent batches");
+  await page.getByLabel("Desired outcome", {exact: true}).fill("Allocate independent processing batches at lower cost");
+  await page.getByLabel("Container image digest", {exact: true}).fill("registry.example/program@sha256:"+"a".repeat(64));
+  await page.getByLabel("Run command — one argument per line", {exact: true}).fill("python\nprocess.py\n{item}");
+  await page.getByLabel("Independent work items (optional)", {exact: true}).fill("batch-a\nbatch-b");
+  await page.getByRole("button", {name: "Analyze task", exact: true}).click();
+  await expect(page.getByText("Confirm independence and include {item} as one complete argument after the executable.", {exact: true})).toBeVisible();
+  expect(state.task).toBeUndefined();
+  await page.getByLabel("These items can run independently", {exact: true}).check();
+  await page.getByRole("button", {name: "Analyze task", exact: true}).click();
+  await expect(page.getByRole("heading", {name: "Work item 1: batch-a", exact: true})).toBeVisible();
+  await expect(page.getByRole("heading", {name: "Work item 2: batch-b", exact: true})).toBeVisible();
+  expect(state.task.specification.container.independent_items).toEqual(["batch-a", "batch-b"]);
+  expect(state.starts).toBe(0);
 });

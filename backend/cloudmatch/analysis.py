@@ -21,10 +21,17 @@ def analyze(submission, assets, programs):
             graph = submission.workflow
         else:
             container = submission.container
-            executable = Executable(**container.model_dump(exclude={"estimated_seconds"}))
-            graph = WorkflowGraph(strategy="native-container/1", nodes=[WorkflowNode(id="job", label=submission.name, task_type="job", executable=executable, estimated_seconds=container.estimated_seconds)])
+            executable = Executable(**container.model_dump(exclude={"estimated_seconds", "independent_items", "independence_confirmed"}))
+            if container.independent_items:
+                nodes = [WorkflowNode(id=f"item-{index + 1}", label=f"Work item {index + 1}: {item}"[:120], task_type="job",
+                    executable=executable.model_copy(update={"command": [item if arg == "{item}" else arg for arg in executable.command]}),
+                    estimated_seconds=container.estimated_seconds) for index, item in enumerate(container.independent_items)]
+                graph = WorkflowGraph(strategy="native-independent-items/1", nodes=nodes)
+            else:
+                graph = WorkflowGraph(strategy="native-container/1", nodes=[WorkflowNode(id="job", label=submission.name, task_type="job", executable=executable, estimated_seconds=container.estimated_seconds)])
         return {"version": 1, "status": "ready_to_compare", "classification": {"family": "container", "source": "submitted_executable_contract"},
             "facts": facts, "questions": [], "graph": graph.model_dump(mode="json"), "graph_sha256": graph.fingerprint(),
+            "decomposition_reason": "Generated one executable part per supplied independent item; independence is developer-declared, not inferred from code" if graph.strategy == "native-independent-items/1" else "Using the submitted workflow contract" if submission.workflow else "Kept intact: no safe decomposition contract was supplied",
             "limitations": ["Native containers run intact unless a supported workflow declares valid stages; no arbitrary semantic splitting.", "Native jobs manage external inputs/outputs themselves; completion is provider-confirmed, not a verified CloudMatch artifact."]}
     questions = []
     program = programs.get(submission.program_id)

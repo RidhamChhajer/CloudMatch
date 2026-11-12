@@ -113,9 +113,41 @@ def test_recommendations_need_no_accounts_but_approval_does(identity_client, mon
     plans = result.json()["task"]["plans"]
     assert {a["provider"] for p in plans for a in p["snapshot"]["assignments"]} == {"aws", "azure", "ibm"}
     assert all(not p["snapshot"]["allocatable"] for p in plans)
+    assert all(p["snapshot"]["peak_parallel_workers"] == 1 and "parallel" not in p["snapshot"]["title"].lower() for p in plans)
     assert all(p["snapshot"]["estimated_savings"] is not None for p in plans)
     assert all(not b["execution_ready"] for p in plans for b in p["snapshot"]["baselines"])
     denied = client.post(f"/api/v1/tasks/{task['id']}/approve", json={"plan_id": plans[0]["id"]})
     assert denied.status_code == 409, denied.text
     with client.app.state.sessions() as db:
         assert db.scalar(select(func.count()).select_from(Attempt)) == 0
+
+
+def test_independent_items_generate_real_parts_without_cloud_calls_until_approval(identity_client, tmp_path, monkeypatch):
+    import pytest
+    from pydantic import ValidationError
+    from cloudmatch.schemas import ContainerJob
+    from cloudmatch.analysis import analyze
+    _, workers, _, _, _ = configured(identity_client, tmp_path, monkeypatch)
+    for worker in workers.values(): worker.validate = lambda job: None
+    items = ["batch-a", "batch-b; $(do-not-evaluate)"]
+    container = {"image": IMAGE, "command": ["python", "process.py", "--item", "{item}"], "independent_items": items, "independence_confirmed": True, "estimated_seconds": 30}
+    payload = {"name": "Independent processing", "objective": "Allocate each independent batch", "container": container}
+    response = identity_client.post("/api/v1/tasks", json=payload)
+    assert response.status_code == 201, response.text
+    task = response.json()
+    graph = task["analysis"]["graph"]
+    assert len(graph["nodes"]) == 2
+    assert [n["executable"]["command"][-1] for n in graph["nodes"]] == items
+    assert all(not n["depends_on"] and not n["inputs"] for n in graph["nodes"])
+    assert "developer-declared" in task["analysis"]["decomposition_reason"]
+    assert analyze(TaskSubmission(**payload), [], {})["graph_sha256"] == task["analysis"]["graph_sha256"]
+    compared = identity_client.post(f"/api/v1/tasks/{task['id']}/compare")
+    assert compared.status_code == 200, compared.text
+    plan = next(p for p in compared.json()["task"]["plans"] if p["snapshot"]["allocatable"])
+    assert plan["snapshot"]["peak_parallel_workers"] == 2
+    assert all(not worker.calls for worker in workers.values())
+    approve(identity_client, task["id"], plan)
+    identity_client.app.state.tick()
+    assert sum(len(worker.calls) for worker in workers.values()) == 2
+    for invalid in [dict(container, independence_confirmed=False), dict(container, command=["python", "prefix-{item}"]), dict(container, independent_items=["same", "same"]), dict(container, independent_items=["x"] * 33), dict(container, command=["{item}"])]:
+        with pytest.raises(ValidationError): ContainerJob(**invalid)

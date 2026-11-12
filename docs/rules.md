@@ -2,6 +2,9 @@
 
 ## Product invariants
 
+- The main output is a justified task decomposition and allocation plan. Model training quality and business-result presentation are outside the core product. Keep verification needed for orchestration.
+- Display elapsed time, concurrency and aggregate CPU/RAM time separately. Never label alternative destinations as parallel tasks.
+
 - Cloud accounts are optional for analysis/public-price recommendations and required for execution. Do not gate recommendations on credentials or call estimated performance measured.
 
 
