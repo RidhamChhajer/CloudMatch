@@ -149,5 +149,10 @@ def test_independent_items_generate_real_parts_without_cloud_calls_until_approva
     approve(identity_client, task["id"], plan)
     identity_client.app.state.tick()
     assert sum(len(worker.calls) for worker in workers.values()) == 2
+    identity_client.app.state.settings.execution_mode = "disabled"
+    unstarted = identity_client.post("/api/v1/tasks", json=payload).json()
+    disabled_plans = identity_client.post(f"/api/v1/tasks/{unstarted['id']}/compare").json()["task"]["plans"]
+    assert disabled_plans and all(not p["snapshot"]["allocatable"] for p in disabled_plans)
+    assert all(any("disabled on the server" in b for b in p["snapshot"]["allocation_blockers"]) for p in disabled_plans)
     for invalid in [dict(container, independence_confirmed=False), dict(container, command=["python", "prefix-{item}"]), dict(container, independent_items=["same", "same"]), dict(container, independent_items=["x"] * 33), dict(container, command=["{item}"])]:
         with pytest.raises(ValidationError): ContainerJob(**invalid)

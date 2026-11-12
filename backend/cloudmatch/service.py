@@ -138,6 +138,9 @@ class Coordinator:
         snapshots = build_workflow_plans(graph, choices, specification, ttl=self.settings.plan_ttl_seconds, parallelism=parallelism, startup=self.settings.worker_startup_seconds)
         comparison_id, compared_at = str(uuid4()), now()
         for rank, snapshot in enumerate(snapshots):
+            if self.settings.execution_mode != "real":
+                snapshot["allocatable"] = False
+                snapshot["allocation_blockers"].append("Cloud execution is disabled on the server; recommendations remain available")
             snapshot["comparison_id"] = comparison_id
             snapshot["recommendation_rank"] = rank
             snapshot["storage_origin_fingerprint"] = hashlib.sha256((self.settings.artifact_bucket + ":" + self.settings.artifact_region).encode()).hexdigest()
