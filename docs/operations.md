@@ -2,7 +2,7 @@
 
 ## Current deployment boundary
 
-The selected target is one free Render web service and an external Neon PostgreSQL database. render.yaml creates no Render database and selects no paid instance. It is prepared, not applied. Account access/deployment waits for the user's explicit instruction. Execution remains disabled until hosted authentication, connection isolation, callbacks and small live cloud acceptance are verified.
+The selected target is one free Render web service and an external Neon PostgreSQL database. render.yaml creates no Render database and selects no paid instance. The authorized free service is deployed at https://cloudmatch.onrender.com with Neon PostgreSQL. Execution remains disabled until end-to-end hosted login, connection isolation, callbacks and small live cloud acceptance are verified.
 
 Free hosting has quotas and no availability promise. Render can sleep after 15 minutes without incoming traffic. The API and coordinator stop together: new dispatch and monitoring pause, while jobs already running in customer clouds continue and may incur charges. Visiting the app wakes the service; the coordinator reconciles durable state without reissuing unknown submissions. Worker callbacks retry cold-start HTML/transient failures with bounded backoff; permanent authorization errors stop immediately. Actual Render sleep/wake acceptance remains required.
 
@@ -12,7 +12,7 @@ Neon offers a free PostgreSQL plan with usage/storage limits, rather than Render
 
 1. Create a Neon project/database in a region appropriate for your users/data policy and reasonably close to the Render service. Keep the free plan.
 2. Copy the database connection string into Render's secret CLOUDMATCH_DATABASE_URL, never into source or chat. Use a dedicated database/role for this application; do not point migrations at an unrelated existing database.
-3. On the Linux runtime use sslmode=verify-full and sslrootcert=system. Replace a copied sslmode=require rather than append two sslmode values. Settings rejects an unverified Neon connection. Keep Neon hostname/certificate validation enabled.
+3. On the Linux runtime use sslmode=verify-full and sslrootcert=/etc/ssl/certs/ca-certificates.crt. The bundled database client failed verification with sslrootcert=system on the deployed image; the explicit CA bundle was verified against Neon from the Linux image. Replace a copied sslmode=require rather than append two sslmode values. Settings rejects an unverified Neon connection. Keep Neon hostname/certificate validation enabled.
 4. PostgreSQL URLs are normalized to the installed psycopg driver. API/coordinator pools are bounded to two connections each with no overflow; prepared statements are disabled for transaction-pool compatibility. Migration connections are separate. Verify the chosen pooled/direct endpoint and roles during deployment.
 5. Do not place SQLite, uploads or credentials on Render's ephemeral filesystem. Back up metadata and protected encryption keys separately before release/migration. Neon free-plan recovery features are not a substitute for an independently tested export/restore policy.
 

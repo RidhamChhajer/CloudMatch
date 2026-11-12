@@ -50,7 +50,7 @@ def test_deployed_configuration_cannot_fall_back_to_local_key_or_sqlite():
 def test_neon_url_requires_certificate_validation_without_connecting():
     with pytest.raises(ValueError, match="verify-full"):
         Settings(database_url="postgresql://user:unused@ep-example.neon.tech/db?sslmode=require")
-    value=Settings(database_url="postgresql://user:unused@ep-example.neon.tech/db?sslmode=verify-full&sslrootcert=system")
+    value=Settings(database_url="postgresql://user:unused@ep-example.neon.tech/db?sslmode=verify-full&sslrootcert=/etc/ssl/certs/ca-certificates.crt")
     assert value.database_url.startswith("postgresql+psycopg://")
 
 

@@ -87,7 +87,7 @@ class Settings(BaseSettings):
             from sqlalchemy.engine import make_url
             target = make_url(self.database_url)
             if target.host and target.host.endswith(".neon.tech") and target.query.get("sslmode") != "verify-full":
-                raise ValueError("Neon requires sslmode=verify-full with a trusted root certificate (sslrootcert=system on the Linux image)")
+                raise ValueError("Neon requires sslmode=verify-full with a trusted root certificate (sslrootcert=/etc/ssl/certs/ca-certificates.crt on the Linux image)")
         public = urlsplit(self.public_url)
         if public.scheme not in ("http", "https") or not public.hostname or public.username or public.password or public.query or public.fragment or public.path not in ("", "/"):
             raise ValueError("public_url must be an origin without credentials, query or path")

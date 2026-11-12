@@ -58,3 +58,12 @@ The original PostgreSQL dump was restored in a network-isolated disposable conta
 5. Agreed operating/retention limits, representative load/soak, complete security review and pilot sign-off. There is no guaranteed availability, total-cost saving or hard invoice cap.
 
 No paid job, build, bucket, hosted service or paid AI request was created in this coding pass. No Render/Neon/cloud account was accessed or deployed. Native cloud console logs/external outputs, private repository consent, automatic cloud-definition cleanup, GPU/persistent-service/database executors and universal arbitrary-program splitting are not advertised capabilities. Customer accounts pay their cloud usage; platform hosting/database quotas remain the operator's responsibility.
+
+
+## Authorized hosted deployment — 2026-11-12
+
+CloudMatch is deployed as one free Docker web service in Singapore at https://cloudmatch.onrender.com, backed by the user's Neon PostgreSQL 18.6 database. Automatic deploys and cloud execution remain disabled. OIDC client credentials, the verified-TLS database URL and distinct generated encryption/session/worker secrets are configured on Render; private operator backups remain under ignored outputs, outside Git and the Docker context.
+
+The first startup rejected missing OIDC credentials as intended. Once the user created the Google Web client, the next startup exposed a database TLS trust-path issue. An actual Linux-image connection verified that explicitly selecting /etc/ssl/certs/ca-certificates.crt fixes it while retaining sslmode=verify-full. Render then applied migration 0017 and reported a healthy coordinator. No sample tasks or customer credentials were seeded, and existing local history was untouched.
+
+Hosted checks passed: frontend HTTP 200, database-backed health, migration 0017, healthy coordinator, anonymous task access denied, operator API-key bypass denied in OIDC mode, Google authorization redirect with exact HTTPS callback and S256 PKCE, and Secure/HttpOnly login-state cookie. Three focused configuration tests passed; existing two dependency deprecation warnings remain. Ignored outputs/hosted-acceptance.json records the checks. A completed user sign-in/token exchange, isolation between real users, Render sleep/wake, restore/alerts and restricted live AWS/GCP/Azure execution still require acceptance; a healthy service alone is not production sign-off.
