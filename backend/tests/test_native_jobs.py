@@ -1,0 +1,90 @@
+"""Native jobs must work without pretending to return verified dataset artifacts."""
+import json
+from types import SimpleNamespace
+import httpx
+from cloudmatch.schemas import WorkloadInput, TaskSubmission
+from cloudmatch.analysis import analyze
+from cloudmatch.providers import AWSAdapter
+from cloudmatch.cloud_jobs import GCPAdapter, AzureAdapter
+from cloudmatch.core import AWSDeployment, GCPDeployment, AzureDeployment
+from test_aws import ECS
+from test_workflow_execution import configured, approve
+from test_assets import identity_client
+
+IMAGE="registry.example/company/application@sha256:"+"b"*64
+
+
+def test_native_job_needs_no_dataset_and_completes_only_on_provider_confirmation(identity_client,tmp_path,monkeypatch):
+    client=identity_client
+    _,workers,_,_,_=configured(client,tmp_path,monkeypatch)
+    for worker in workers.values(): worker.validate=lambda job: None
+    settings=client.app.state.settings
+    settings.artifact_bucket=""
+    settings.worker_callback_url=""
+    payload={"name":"Existing application", "objective":"Run our existing finite application", "container":{"image":IMAGE,"command":["python","main.py"],"estimated_seconds":30}}
+    created=client.post("/api/v1/tasks",json=payload)
+    assert created.status_code==201,created.text
+    task=created.json(); assert len(task["analysis"]["graph"]["nodes"])==1 and task["analysis"]["graph"]["final_outputs"]=={}
+    compared=client.post(f"/api/v1/tasks/{task['id']}/compare")
+    assert compared.status_code==200,compared.text
+    plan=next(value for value in compared.json()["task"]["plans"] if value["snapshot"]["allocatable"])
+    assert plan["snapshot"]["estimated_savings"]["scope"].startswith("Compute estimate only")
+    approved=approve(client,task["id"],plan)
+    assert approved["parts"][0]["attempts"][0]["native"]
+    client.app.state.tick()
+    assert client.get(f"/api/v1/tasks/{task['id']}").json()["status"]=="running"
+    attempt=client.get(f"/api/v1/tasks/{task['id']}").json()["parts"][0]["attempts"][0]
+    workers[attempt["candidate_id"]].states[attempt["provider_job_id"]]="succeeded"
+    client.app.state.tick()
+    assert client.get(f"/api/v1/tasks/{task['id']}").json()["status"]=="succeeded"
+    assert client.get(f"/api/v1/tasks/{task['id']}/outputs/result").status_code==409
+    constrained = client.post("/api/v1/tasks", json={**payload,"allowed_countries":["IN"]}).json()
+    plans = client.post(f"/api/v1/tasks/{constrained['id']}/compare").json()["task"]["plans"]
+    assert plans and all(not item["snapshot"]["allocatable"] for item in plans)
+    assert all(any("data locations" in reason for reason in item["snapshot"]["allocation_blockers"]) for item in plans)
+
+
+def test_native_aws_registers_approved_image_and_bounded_entrypoint_without_changing_base():
+    client=ECS(); registered=[]
+    def register(**kwargs): registered.append(kwargs); return {"taskDefinition":{"taskDefinitionArn":"arn:task:native"}}
+    client.register_task_definition=register
+    adapter=AWSAdapter(client,AWSDeployment(cluster="owned",task_definition="base",container_name="worker",subnets=["subnet"],security_groups=["sg"]))
+    adapter.submit(SimpleNamespace(id="own-attempt"),WorkloadInput(name="Native",container_image=IMAGE,command=["python","app.py"],protocol="native-v1",timeout_seconds=60))
+    assert registered[0]["containerDefinitions"][0]["image"]==IMAGE
+    container=registered[0]["containerDefinitions"][0]
+    assert container["entryPoint"]==["/bin/sh","-c"] and "sleep 60" in container["command"][0]
+    assert client.requests[0]["taskDefinition"]=="arn:task:native"
+    assert adapter.container["image"]=="python:3.12-slim"
+    import os
+    if os.name != "nt":
+        import subprocess, sys
+        timeout_script = container["command"][0].replace("sleep 60", "sleep 1")
+        result = subprocess.run(["/bin/sh", "-c", timeout_script, "cloudmatch", sys.executable, "-c", "import time; time.sleep(60)"], timeout=10, capture_output=True)
+        assert result.returncode == 124
+
+
+def test_native_gcp_uses_attempt_unique_job_and_azure_uses_frozen_execution_override():
+    name="projects/project/locations/asia-south1/jobs/base"; calls=[]
+    container={"name":"worker","image":"base@sha256:"+"a"*64,"resources":{"limits":{"cpu":"1","memory":"2Gi"}}}
+    definition={"etag":"r1","template":{"template":{"maxRetries":0,"containers":[container]}}}
+    def respond(request):
+        calls.append(request)
+        if request.method=="POST" and request.url.path.endswith("/jobs"):
+            body=json.loads(request.content); assert body["template"]["template"]["containers"][0]["image"]==IMAGE
+            assert body["template"]["template"]["timeout"]=="60s"
+            return httpx.Response(200,json={"done":True})
+        if request.url.path.endswith(":run"): return httpx.Response(200,json={"name":"projects/project/locations/asia-south1/operations/run"})
+        return httpx.Response(200,json=definition)
+    with httpx.Client(transport=httpx.MockTransport(respond)) as client:
+        base=GCPAdapter(client,lambda:"token","asia-south1",GCPDeployment(project="project",job="base"))
+        adapter=base.for_attempt(SimpleNamespace(id="attempt"))
+        adapter.submit(SimpleNamespace(id="attempt"),WorkloadInput(name="Native",container_image=IMAGE,command=["python","app.py"],protocol="native-v1",timeout_seconds=60))
+        assert adapter.name.endswith("/cloudmatch-attempt") and base.name==name
+    def azure(request):
+        if request.url.path.endswith("/start"):
+            body=json.loads(request.content); assert body["containers"][0]["image"]==IMAGE and body["containers"][0]["args"]==["app.py"]
+            return httpx.Response(200,json={"name":"execution"})
+        return httpx.Response(200,json={"location":"centralindia","properties":{"configuration":{"triggerType":"Manual","replicaRetryLimit":0,"replicaTimeout":60},"template":{"containers":[{"name":"worker","image":"base","resources":{"cpu":1,"memory":"2Gi"}}]}}})
+    with httpx.Client(transport=httpx.MockTransport(azure)) as client:
+        adapter=AzureAdapter(client,lambda:"token","centralindia",AzureDeployment(subscription="sub",resource_group="group",job="base"))
+        assert "/executions/" in adapter.submit(SimpleNamespace(id="attempt"),WorkloadInput(name="Native",container_image=IMAGE,command=["python","app.py"],protocol="native-v1",timeout_seconds=60))

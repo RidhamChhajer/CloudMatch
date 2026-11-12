@@ -1,0 +1,25 @@
+# Supported regional identities; actual worker resources come from checked cloud definitions.
+- id: aws:ap-south-1
+  provider: aws
+  region: ap-south-1
+  country_code: IN
+- id: aws:us-east-1
+  provider: aws
+  region: us-east-1
+  country_code: US
+- id: gcp:asia-south1
+  provider: gcp
+  region: asia-south1
+  country_code: IN
+- id: gcp:us-central1
+  provider: gcp
+  region: us-central1
+  country_code: US
+- id: azure:centralindia
+  provider: azure
+  region: centralindia
+  country_code: IN
+- id: azure:eastus
+  provider: azure
+  region: eastus
+  country_code: US

@@ -1,0 +1,60 @@
+# CloudMatch implementation status
+
+Updated 2026-11-12. The developer-first coding pass is implemented and locally tested for the bounded support matrix below. Remote deployment and production acceptance are not complete. IMPLEMENTATION.md remains the release-gate authority.
+
+## Phase record
+
+| Phase | Delivered coding/local evidence | Remaining release gate |
+| --- | --- | --- |
+| 0 — baseline | Verified PostgreSQL/SQLite recovery; preserved AWS history; source/image fingerprints | Maintain backups/version evidence for deployment |
+| 1 — identity/accounts/intake | Cryptographic OIDC, personal workspaces, roles, encrypted owned connections, credential renewal, disconnect, scoped assets and quota | Real Google consent/redirect; actual provider IAM/storage/CORS; operating security policy |
+| 2 — executable contracts | Immutable developer containers/native DAGs, registered artifact contracts, additive migrations 0015–0017 | Real transport/provider acceptance |
+| 3 — analysis/source | Native executable intake, public commit-pinned Dockerfile builds, registered batch/CPU-experiment strategies | Representative company workloads; private repository consent remains unsupported |
+| 4 — planning | Real public-price readers, compatible-resource filtering, fair single-cloud baselines, compute-only savings and unknown-cost blockers | Complete transfer/storage/timing evidence and actual bill reconciliation |
+| 5 — frontend/approval | Container-first intake, repo build review, masked cloud setup, separate paid confirmations, advanced reconciliation and source-aware result states | Actual deployed login/upload/user acceptance |
+| 6 — execution/recovery | Durable intents/leases, scoped adapters, shared build/job capacity, dependencies, cancellation, unknown-outcome reconciliation and cold-start retries | Live failure/termination/sleep-wake acceptance |
+| 7 — hosting/operations | Free Render web-only blueprint + external Neon URL, verified-TLS configuration, bounded pools, non-root supervised image and runbooks | Actual Neon TLS/migrations; Render sleep/wake, backups/alerts/rollback |
+| 8 — live providers | AWS/GCP/Azure request contracts and native/artifact code paths tested locally | Bounded live acceptance on the actual accounts; no new executor is advertised as live-accepted |
+| 9 — pilot | Superseded active paths removed, one architecture/tree, focused tests and local runtime checks | Representative load/soak, complete image/security review, operator ownership and pilot sign-off |
+
+## Supported user journeys
+
+- Sign in through configured Google OIDC. Self-service signup creates an administrator for that verified identity's own personal workspace, never for another user's workspace or the installation.
+- Connect AWS/GCP/Azure with explicitly scoped SDK credentials and one reusable execution profile per provider/region. Hosted mode never falls back to installation identities. Secrets are encrypted through maintained Fernet/MultiFernet, bounded, masked/file-based on entry, never returned and never persisted in browser storage.
+- Renew credentials for an unchanged configuration even during uncertain work. Resource changes are blocked while work is active. Frozen connection IDs/revisions and fresh definition fingerprints are checked before dispatch; disconnect blocks new dispatch/uploads while retaining access for safe stop/reconciliation. Disconnect does not revoke provider credentials or delete billable resources.
+- Submit an immutable Linux/amd64 container image, argument list, CPU/RAM, estimated work and timeout without a mandatory dataset. Native jobs use their configured runtime identity for external inputs/outputs. They remain intact unless a supported workflow/strategy declares independent work.
+- Submit a public GitHub Dockerfile repository and full commit SHA for a separately reviewed customer-funded Google Cloud Build. Build preparation starts zero builds. Approved builds run under a configured dedicated customer build identity, publish only to its configured Artifact Registry, and accept the exact expected digest. Building never authorizes workload execution. Private repository consent and arbitrary-language packaging are not implemented.
+- Compare compatible destinations and whole-workflow alternatives with equivalent concurrency. Compute-only savings use the lowest-compute eligible single-cloud parallel baseline, including zero/negative/unavailable savings. Full transfer/storage/registry/log costs and provider performance remain unverified. Required unverifiable budgets/deadlines block allocation. Strict residency also blocks native jobs whose external data locations are opaque.
+- Explicitly approve one persisted plan. Native AWS uses a bounded PID-1 shell watchdog (image needs /bin/sh and sleep); Google uses an attempt-specific job and native timeout; Azure uses frozen execution overrides and a compatible finite base timeout. Successful native exit does not claim verified external business output or invent an integrated download.
+- Registered batch/independent CPU-experiment programs still automatically generate preparation, parallel processing/training, evaluation and integration. Their artifact-v1 worker verifies pinned S3 inputs/outputs and captured private logs. ZIPs remain quarantined; uploaded code never executes on the API.
+- Track/cancel/reconcile through project-scoped detail controls. Unknown cloud/build submissions keep capacity and require exact provider ownership evidence; no automatic replacement or execution retry. Queued attempts are transactional outbox records; leases fence dispatch. Missing artifact output fails dependents even after exit zero.
+
+## Verification evidence
+
+- Linux/Python 3.12 image + disposable PostgreSQL 16: **54 passed**, with two existing Starlette/Authlib HTTP-client deprecation warnings. The image does not contain test dependencies; tests are mounted read-only into disposable checks.
+- Real batch subprocess outputs: sum 15/count 5. Real two-trial CPU regression/evaluation/integration: reference y=2x+1, winning MSE 0, regularized MSE 11. Injected provider/storage transports are not live multi-cloud evidence.
+- PostgreSQL: migration/model agreement, real foreign keys, concurrent storage reservations, duplicate approval, competing coordinators and installation capacity across projects. Credential ownership/encryption/revocation, safe renewal during unknown work, token-endpoint injection rejection and source/commit/image ownership checks are covered.
+- Linux native watchdog actually interrupted a long-running program and returned 124. Worker cold-start HTML responses were retried with bounded backoff without reexecuting the program. Provider terminal state is checked before cancellation so an already-finished job does not become stuck on a rejected stop.
+- Six Chrome journeys passed against the production-style static image: registered artifact submission/approval/download, needs-information/mobile validation, project draft isolation, native container submission without data, masked workspace account save/disconnect, and repository build review/separate approval/image handoff. The mobile connection overflow was fixed through shared form sizing; no assertion was weakened to hide it.
+- Focused PostgreSQL native-contract checks also verify that opaque data locations cannot satisfy a mandatory residency policy. Native parameter settings that would be ignored are rejected; the form only exposes consumed settings for its source type.
+- TypeScript, static production build, strict premium UI audit and DESIGN.md lint passed. Existing dependency locks were retained; previous npm/Linux pip audits reported zero known package advisories. This is not a complete OS image scan, application security certification or production load test.
+- Local Render image smoke: staging/OIDC/workspace mode, static frontend/API on PORT=10000, migration 0017, matching installed source fingerprint, healthy coordinator and operator-key denial without a login session. Killing the API triggered Supervisor restart while the coordinator survived. This does not prove actual Render sleep/wake or live Google login.
+- Final preservation checks compare ordered row hashes with the verified backup: **3 original workloads, 3 allocations and 2 executions** unchanged. Local execution remains disabled. Current version/image metadata is in ignored outputs/local-acceptance.json.
+
+## Deployment preparation and cleanup
+
+render.yaml selects one free Render web service and external Neon PostgreSQL, no Render database and no paid plan. It enables OIDC/personal workspaces, uses separately generated protected secrets, disables auto-deploy and leaves execution off. Settings requires verified Neon TLS; API/coordinator pools are bounded with transaction-pool-compatible driver settings. Actual Neon connection/migration checks wait for authorized account access.
+
+The local app now enables workspace-owned connection mode with a separate ignored encryption secret; original installation configuration/history is retained rather than silently assigned to a customer. Static Next.js is served by FastAPI; Compose uses API/coordinator plus the original database volume. No production Node proxy/server or duplicate backend Dockerfile remains. New connections.py/sources.py and their UI owners are permanent domain modules, not alternate phase implementations.
+
+The original PostgreSQL dump was restored in a network-isolated disposable container and all 11 original tables matched count/ordered row SHA-256. SQLite backup passed integrity/foreign-key checks. Ignored backups contain private data and never enter images/Git. Preserve them and the live database volume; disposable test/runtime containers and temporary local servers are removed after checks.
+
+## Still required before production use
+
+1. Actual Google OAuth consent/client/redirect setup and deployed self-service/role isolation acceptance.
+2. Authorized Render + Neon deployment, real TLS/migrations, cold starts/sleep recovery, backup/rollback and alert ownership.
+3. Actual restricted account identities, compatible base jobs/runtime roles, registry pulls, and optional versioned S3/CORS/callback acceptance. Creating an account alone is insufficient.
+4. Small explicitly reviewed live workloads on AWS/GCP/Azure, independently verified results, termination and remaining bill uncertainty. Earlier AWS whole-job history does not verify the replacement executor.
+5. Agreed operating/retention limits, representative load/soak, complete security review and pilot sign-off. There is no guaranteed availability, total-cost saving or hard invoice cap.
+
+No paid job, build, bucket, hosted service or paid AI request was created in this coding pass. No Render/Neon/cloud account was accessed or deployed. Native cloud console logs/external outputs, private repository consent, automatic cloud-definition cleanup, GPU/persistent-service/database executors and universal arbitrary-program splitting are not advertised capabilities. Customer accounts pay their cloud usage; platform hosting/database quotas remain the operator's responsibility.

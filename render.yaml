@@ -1,0 +1,37 @@
+# Free web service only. External Neon PostgreSQL is configured as a secret.
+# No account access or deployment occurs merely by keeping this file.
+services:
+  - type: web
+    name: cloudmatch
+    runtime: docker
+    plan: free
+    region: singapore
+    autoDeployTrigger: "off"
+    healthCheckPath: /api/v1/health
+    envVars:
+      - key: CLOUDMATCH_ENVIRONMENT
+        value: staging
+      - key: CLOUDMATCH_AUTH_MODE
+        value: oidc
+      - key: CLOUDMATCH_WORKSPACE_CLOUDS
+        value: "true"
+      - key: CLOUDMATCH_SELF_SERVICE_SIGNUP
+        value: "true"
+      - key: CLOUDMATCH_WORKER_COUNTRY_CODE
+        value: SG
+      - key: CLOUDMATCH_EXECUTION_MODE
+        value: disabled
+      - key: CLOUDMATCH_DATABASE_URL
+        sync: false
+      - key: CLOUDMATCH_CONNECTION_KEYS
+        generateValue: true
+      - key: CLOUDMATCH_SESSION_SECRET
+        generateValue: true
+      - key: CLOUDMATCH_API_KEY
+        generateValue: true
+      - key: CLOUDMATCH_OIDC_CLIENT_ID
+        sync: false
+      - key: CLOUDMATCH_OIDC_CLIENT_SECRET
+        sync: false
+      - key: CLOUDMATCH_MAXIMUM_TASK_COMPUTE_USD
+        value: "0.5"

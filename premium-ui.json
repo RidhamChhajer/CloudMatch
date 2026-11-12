@@ -1,0 +1,11 @@
+{
+  "profile": "product-admin",
+  "sourceRoots": ["app", "components", "lib"],
+  "locale": "en",
+  "canonicalMap": "UX-CONTRACT.md",
+  "requiredCapabilities": ["Select/Listbox", "Form", "Scrollbar", "Toast", "CRUD"],
+  "ownership": {"Select/Listbox": "authored"},
+  "requiredCommands": ["typecheck", "e2e"],
+  "commands": {"typecheck": "npm run typecheck", "e2e": "npm run test:e2e"},
+  "evidence": {"crudFullFlow": "tests/e2e/broker.spec.ts", "failurePaths": "backend/tests/test_workflow_execution.py"}
+}

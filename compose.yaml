@@ -1,0 +1,71 @@
+services:
+  db:
+    image: postgres:16-alpine
+    environment:
+      POSTGRES_USER: cloudmatch
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-cloudmatch-local}
+      POSTGRES_DB: cloudmatch
+    volumes:
+      - cloudmatch-data:/var/lib/postgresql/data
+    healthcheck:
+      test: [CMD-SHELL, 'pg_isready -U cloudmatch']
+      interval: 5s
+      timeout: 3s
+      retries: 10
+  api:
+    image: cloudmatch-api:local
+    build:
+      context: .
+      target: api
+    environment: &broker_environment
+      CLOUDMATCH_DATABASE_URL: postgresql+psycopg://cloudmatch:${POSTGRES_PASSWORD:-cloudmatch-local}@db:5432/cloudmatch
+      CLOUDMATCH_API_KEY: ${CLOUDMATCH_API_KEY:-}
+      CLOUDMATCH_ENVIRONMENT: ${CLOUDMATCH_ENVIRONMENT:-development}
+      CLOUDMATCH_AUTH_MODE: ${CLOUDMATCH_AUTH_MODE:-local_key}
+      CLOUDMATCH_WORKSPACE_CLOUDS: ${CLOUDMATCH_WORKSPACE_CLOUDS:-false}
+      CLOUDMATCH_SELF_SERVICE_SIGNUP: ${CLOUDMATCH_SELF_SERVICE_SIGNUP:-false}
+      CLOUDMATCH_CONNECTION_KEYS: ${CLOUDMATCH_CONNECTION_KEYS:-}
+      CLOUDMATCH_PUBLIC_URL: ${CLOUDMATCH_PUBLIC_URL:-http://127.0.0.1:3000}
+      CLOUDMATCH_OIDC_ISSUER: ${CLOUDMATCH_OIDC_ISSUER:-https://accounts.google.com}
+      CLOUDMATCH_OIDC_CLIENT_ID: ${CLOUDMATCH_OIDC_CLIENT_ID:-}
+      CLOUDMATCH_OIDC_CLIENT_SECRET: ${CLOUDMATCH_OIDC_CLIENT_SECRET:-}
+      CLOUDMATCH_SESSION_SECRET: ${CLOUDMATCH_SESSION_SECRET:-}
+      CLOUDMATCH_BUILD_ID: ${CLOUDMATCH_BUILD_ID:-development}
+      CLOUDMATCH_ARTIFACT_BUCKET: ${CLOUDMATCH_ARTIFACT_BUCKET:-}
+      CLOUDMATCH_ARTIFACT_REGION: ${CLOUDMATCH_ARTIFACT_REGION:-ap-south-1}
+      CLOUDMATCH_ARTIFACT_LIMIT_BYTES: ${CLOUDMATCH_ARTIFACT_LIMIT_BYTES:-10485760}
+      CLOUDMATCH_PROJECT_STORAGE_BYTES: ${CLOUDMATCH_PROJECT_STORAGE_BYTES:-104857600}
+      CLOUDMATCH_MAXIMUM_TASK_COMPUTE_USD: ${CLOUDMATCH_MAXIMUM_TASK_COMPUTE_USD:-0.5}
+      CLOUDMATCH_MAXIMUM_ACTIVE_ATTEMPTS: ${CLOUDMATCH_MAXIMUM_ACTIVE_ATTEMPTS:-2}
+      CLOUDMATCH_EXECUTION_MODE: ${CLOUDMATCH_EXECUTION_MODE:-disabled}
+      CLOUDMATCH_AWS_DEPLOYMENTS: ${CLOUDMATCH_AWS_DEPLOYMENTS:-{}}
+      CLOUDMATCH_GCP_DEPLOYMENTS: ${CLOUDMATCH_GCP_DEPLOYMENTS:-{}}
+      CLOUDMATCH_AZURE_DEPLOYMENTS: ${CLOUDMATCH_AZURE_DEPLOYMENTS:-{}}
+      CLOUDMATCH_WORKER_CALLBACK_URL: ${CLOUDMATCH_WORKER_CALLBACK_URL:-}
+      CLOUDMATCH_WORKER_COUNTRY_CODE: ${CLOUDMATCH_WORKER_COUNTRY_CODE:-}
+      CLOUDMATCH_WORKER_STARTUP_SECONDS: ${CLOUDMATCH_WORKER_STARTUP_SECONDS:-60}
+      CLOUDMATCH_DESTINATION_CONCURRENCY: ${CLOUDMATCH_DESTINATION_CONCURRENCY:-{}}
+      CLOUDMATCH_PLAN_TTL_SECONDS: ${CLOUDMATCH_PLAN_TTL_SECONDS:-600}
+      CLOUDMATCH_ATTEMPT_TIMEOUT_SECONDS: ${CLOUDMATCH_ATTEMPT_TIMEOUT_SECONDS:-1800}
+      CLOUDMATCH_GCP_API_KEY: ${CLOUDMATCH_GCP_API_KEY:-}
+      CLOUDMATCH_GCP_PRICE_METERS: ${CLOUDMATCH_GCP_PRICE_METERS:-{}}
+    ports:
+      - '127.0.0.1:8000:8000'
+      - '127.0.0.1:3000:8000'
+    depends_on:
+      db:
+        condition: service_healthy
+    healthcheck:
+      test: [CMD, python, -c, "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/api/v1/health')"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+  coordinator:
+    image: cloudmatch-api:local
+    command: [python, -m, cloudmatch.execution]
+    environment: *broker_environment
+    depends_on:
+      api:
+        condition: service_healthy
+volumes:
+  cloudmatch-data:

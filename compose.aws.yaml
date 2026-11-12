@@ -1,0 +1,15 @@
+services:
+  api:
+    environment: &aws_environment
+      AWS_PROFILE: ${AWS_PROFILE:-cloudmatch}
+      AWS_DEFAULT_REGION: ap-south-1
+      AWS_EC2_METADATA_DISABLED: 'true'
+      CLOUDMATCH_EXECUTION_MODE: real
+      CLOUDMATCH_API_KEY: ${CLOUDMATCH_API_KEY:?Set a CloudMatch API key before enabling AWS}
+    volumes: &aws_volumes
+      - type: bind
+        source: ${CLOUDMATCH_AWS_CONFIG_DIR:?Set the local AWS configuration directory}
+        target: /home/cloudmatch/.aws
+  coordinator:
+    environment: *aws_environment
+    volumes: *aws_volumes

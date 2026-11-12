@@ -1,0 +1,107 @@
+# See https://help.github.com/articles/ignoring-files/ for more about ignoring files.
+
+# dependencies
+/node_modules
+/.pnp
+.pnp.*
+.yarn/*
+!.yarn/patches
+!.yarn/plugins
+!.yarn/releases
+!.yarn/versions
+
+# testing
+/coverage
+
+# next.js
+/.next/
+/.vinext/
+/out/
+
+# misc
+.DS_Store
+*.pem
+
+# debug
+npm-debug.log*
+yarn-debug.log*
+yarn-error.log*
+.pnpm-debug.log*
+
+# env files (can opt-in for committing if needed)
+.env*
+!.env.example
+.venv/
+__pycache__/
+.pytest_cache/
+*.pyc
+*.db
+*.db-shm
+*.db-wal
+*.tsbuildinfo
+*.egg-info/
+test-results/
+playwright-report/
+
+# vercel
+.vercel
+
+# typescript
+next-env.d.ts
+/dist/
+/.wrangler/
+# Checkout-local execution profile and tool state; never publish them.
+/.sites-runtime/
+/.agents/
+/.codex/
+/.openai/
+/outputs/
+/work/
+
+# Machine-specific package credentials and editor state
+.npmrc
+.pypirc
+.netrc
+_netrc
+.vscode/
+.idea/
+.history/
+Thumbs.db
+Desktop.ini
+
+# Cloud identities, certificates and secret exports
+.aws/
+.azure/
+.gcloud/
+credentials.json
+service-account*.json
+service_account*.json
+*-credentials.json
+*.key
+*.p12
+*.pfx
+*.jks
+*.keystore
+id_rsa*
+id_ed25519*
+*.tfstate
+*.tfstate.*
+*.tfvars
+
+# Private runtime data, database exports and troubleshooting artifacts
+*.sqlite
+*.sqlite3
+*.sqlite-*
+*.sqlite3-*
+*.dump
+*.backup
+*.bak
+*.log
+*.har
+*.sql.gz
+*.sql.zip
+/backups/
+/uploads/
+/artifacts/
+/secrets/
+/credentials/
