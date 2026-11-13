@@ -49,3 +49,23 @@ def test_intake_accepts_incomplete_requests_without_inventing_code_and_bounds_me
         {"parameters": {"dataset": "x" * 17000}}, {"allowed_countries": ["india"]}, {"maximum_total_usd": float("inf")}):
         with pytest.raises(ValidationError):
             TaskSubmission(name="A task", objective="Train an approved model", **invalid)
+
+
+def test_workflow_rejects_estimated_work_beyond_node_timeout():
+    import pytest
+    from pydantic import ValidationError
+    from cloudmatch.schemas import WorkflowGraph
+    raw = graph_spec()
+    raw["nodes"][0]["estimated_seconds"] = 900
+    raw["nodes"][0]["executable"]["resources"] = {"timeout_seconds": 60}
+    with pytest.raises(ValidationError, match="estimated work exceeds its runtime timeout"):
+        WorkflowGraph.model_validate(raw)
+
+
+def test_openapi_documents_responses_auth_and_actual_error_envelope(client):
+    schema=client.get("/openapi.json").json()
+    assert schema["components"]["securitySchemes"]["LocalWorkspaceKey"]["name"]=="X-API-Key"
+    submit=schema["paths"]["/api/v1/tasks"]["post"]
+    assert "TaskResponse" in str(submit["responses"]["201"])
+    assert "ErrorResponse" in str(submit["responses"]["422"])
+    assert submit["security"]==[{"LocalWorkspaceKey":[]}]

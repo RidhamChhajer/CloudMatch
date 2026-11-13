@@ -9,7 +9,7 @@ import yaml
 from sqlalchemy import select
 from .database import SignalCache, now
 from .pricing import fetch_price
-from .cloud_jobs import ibm_profile_memory
+from .cloud_jobs import resource_profile
 
 
 def read_yaml(path):
@@ -66,20 +66,19 @@ class SignalService:
             cache = deepcopy(self.cache)
         result = []
         for entry in self.catalog:
-            memory = workload.memory_gb
-            if entry["provider"] == "ibm":
-                try:
-                    memory = ibm_profile_memory(workload.cpu_cores, memory)
-                except ValueError:
-                    continue
+            allocated, rejection = None, None
+            try:
+                allocated = resource_profile(entry["provider"], workload.cpu_cores, workload.memory_gb)
+            except ValueError as error:
+                rejection = str(error)
             cached = cache.get(entry["id"], {})
             price = cached.get("price")
             cost = None
-            if price:
+            if price and allocated:
                 rates = price["rates"]
-                rate = Decimal(str(workload.cpu_cores)) * Decimal(str(rates["cpu_hour"])) + Decimal(str(memory)) * Decimal(str(rates["memory_gb_hour"]))
+                rate = Decimal(str(allocated["cpu_cores"])) * Decimal(str(rates["cpu_hour"])) + Decimal(str(allocated["memory_gb"])) * Decimal(str(rates["memory_gb_hour"]))
                 cost = float(rate * Decimal(workload.estimated_minutes) / 60)
-            result.append({**entry, "cost": cost,
+            result.append({**entry, "cost": cost, "allocated_resources": allocated, "rejection_reason": rejection,
                 "signal_source": "public_price_api" if price else "unavailable", "provenance": {"cost": {
                     "source": "public_price_api" if price else "unavailable",
                     "observed_at": price["observed_at"] if price else None,

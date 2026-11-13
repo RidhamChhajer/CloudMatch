@@ -30,6 +30,27 @@ def ibm_profile_memory(cpu, minimum_gib):
     raise ValueError("No IBM memory profile supplies the requested RAM")
 
 
+def resource_profile(provider, cpu, memory):
+    """Exact requested limits, except IBM's documented decimal-GB allocation rounding."""
+    c, m = Decimal(str(cpu)), Decimal(str(memory))
+    valid = False
+    if provider == "aws":
+        sizes = {Decimal("0.25"): (Decimal("0.5"), 1, 2), Decimal("0.5"): (1, 2, 3, 4),
+                 1: range(2, 9), 2: range(4, 17), 4: range(8, 31), 8: range(16, 61, 4),
+                 16: range(32, 121, 8), 32: (60, 120, 244)}
+        valid = m in sizes.get(c, ())
+    elif provider == "azure":
+        valid = Decimal("0.25") <= c <= 4 and c % Decimal("0.25") == 0 and m == c * 2
+    elif provider == "gcp":
+        bounds = {1: (Decimal("0.5"), 4), 2: (Decimal("0.5"), 8), 4: (2, 16), 6: (4, 24), 8: (4, 32)}
+        valid = c in bounds and bounds[c][0] <= m <= bounds[c][1]
+    elif provider == "ibm":
+        return {"cpu_cores": float(c), "memory_gb": ibm_profile_memory(c, m)}
+    if not valid:
+        raise ValueError(f"Unsupported {provider} job CPU/RAM configuration: {cpu} vCPU / {memory} GiB; choose a supported profile")
+    return {"cpu_cores": float(c), "memory_gb": float(m)}
+
+
 def ibm_client(api_key, region):
     from ibm_cloud_sdk_core.authenticators import IAMAuthenticator
     from ibm_code_engine_sdk.code_engine_v2 import CodeEngineV2

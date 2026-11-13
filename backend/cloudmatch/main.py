@@ -15,7 +15,7 @@ from starlette.middleware.gzip import GZipMiddleware
 from sqlalchemy import select, text, or_, and_, func
 from .core import Settings, BrokerError
 from .database import connect, Task, Asset, Attempt, Part, Project, AuditEvent, coordinator_health, serialize
-from .schemas import TaskSubmission, OutputDigest, WorkerLogs, ApproveInput, ReconcileInput
+from .schemas import TaskSummaryResponse, TaskResponse, CompareResponse, ErrorResponse, TaskSubmission, OutputDigest, WorkerLogs, ApproveInput, ReconcileInput
 from .signals import SignalService
 from .providers import AdapterRegistry
 from .service import Coordinator
@@ -98,7 +98,7 @@ def create_app(settings=None, *, monitor=True):
         asset_store.close()
         engine.dispose()
 
-    app = FastAPI(title="CloudMatch Distributed Tasks", version="0.2.0", lifespan=lifespan)
+    app = FastAPI(title="CloudMatch Distributed Tasks", version="0.2.0", lifespan=lifespan, responses={code: {"model": ErrorResponse} for code in (400,401,403,404,409,413,422,500)})
     app.state.sessions, app.state.tick, app.state.adapters = sessions, tick, registry
     app.state.settings, app.state.signals = settings, signals
     app.state.asset_store = asset_store
@@ -256,7 +256,7 @@ def create_app(settings=None, *, monitor=True):
         from .analysis import load_programs
         return [{"id": program.id, "name": program.name, "family": program.family, "input_format": program.input_format} for program in load_programs(settings.config_dir).values()]
 
-    @app.post("/api/v1/tasks", status_code=201)
+    @app.post("/api/v1/tasks", status_code=201, response_model=TaskResponse, response_model_exclude_unset=True)
     def submit_task(payload: TaskSubmission, svc=Depends(service)):
         return svc.submit(payload)
 
@@ -265,6 +265,13 @@ def create_app(settings=None, *, monitor=True):
         if settings.workspace_clouds:
             return {"provider": provider, "connections": operations.connections(svc.settings, svc.registry), "templates": operations.templates(svc.registry)}
         return operations.check_connection(provider, settings)
+
+    @app.get("/api/v1/signals/status")
+    def price_status():
+        from .signals import age_seconds
+        return {"destinations": [{"id": row["id"], "provider": row["provider"], "region": row["region"],
+            "fresh": bool((price := signals.cache.get(row["id"], {}).get("price")) and age_seconds(price["observed_at"]) <= settings.signal_cache_seconds),
+            "observed_at": price["observed_at"] if price else None, "message": signals.cache.get(row["id"], {}).get("price_error") or ("Public pricing available" if price else "No public pricing loaded")} for row in signals.catalog]}
 
     @app.post("/api/v1/signals/refresh")
     def refresh_prices():
@@ -310,7 +317,7 @@ def create_app(settings=None, *, monitor=True):
     def remove_asset(identifier: str, svc=Depends(service)):
         return svc.assets.remove(svc.db, asset_project(svc), identifier)
 
-    @app.get("/api/v1/tasks")
+    @app.get("/api/v1/tasks", response_model=list[TaskSummaryResponse], response_model_exclude_unset=True)
     def tasks(svc=Depends(service)):
         query = select(Task.id, Task.name, Task.status, Task.created_at,
             Task.analysis["classification"]["family"].as_string().label("family"), Task.specification.is_not(None).label("workflow"))
@@ -319,19 +326,23 @@ def create_app(settings=None, *, monitor=True):
         return [{"id": row.id, "name": row.name, "status": row.status, "created_at": row.created_at, "family": row.family,
             "kind": "workflow" if row.workflow else "historical"} for row in svc.db.execute(query.order_by(Task.created_at.desc()).limit(100))]
 
-    @app.get("/api/v1/tasks/{identifier}")
+    @app.get("/api/v1/tasks/{identifier}", response_model=TaskResponse, response_model_exclude_unset=True)
     def task(identifier: str, svc=Depends(service)):
         return svc.detail(identifier)
 
-    @app.post("/api/v1/tasks/{identifier}/compare")
+    @app.get("/api/v1/tasks/{identifier}/observations")
+    def observations(identifier: str, svc=Depends(service)):
+        return svc.observations(identifier)
+
+    @app.post("/api/v1/tasks/{identifier}/compare", response_model=CompareResponse, response_model_exclude_unset=True)
     def compare(identifier: str, svc=Depends(service)):
         with mutations:
             return svc.compare(identifier)
 
-    @app.post("/api/v1/tasks/{identifier}/approve")
+    @app.post("/api/v1/tasks/{identifier}/approve", response_model=TaskResponse, response_model_exclude_unset=True)
     def approve(identifier: str, payload: ApproveInput, svc=Depends(service)):
         with mutations:
-            return svc.approve(identifier, payload.plan_id)
+            return svc.approve(identifier, payload.plan_id, payload.review_acknowledged)
 
     @app.post("/api/v1/tasks/{identifier}/cancel")
     def cancel(identifier: str, svc=Depends(service)):
@@ -425,4 +436,26 @@ def create_app(settings=None, *, monitor=True):
         app.mount("/", StaticFiles(directory=settings.web_dir, html=True), name="frontend")
     app.add_middleware(GZipMiddleware, minimum_size=1024)
     app.add_middleware(RequestLimits)
+    def openapi_contract():
+        if app.openapi_schema:
+            return app.openapi_schema
+        from fastapi.openapi.utils import get_openapi
+        from .identity import cookie_name
+        schema=get_openapi(title=app.title,version=app.version,routes=app.routes)
+        scheme="WorkspaceSession" if settings.auth_mode=="oidc" else "LocalWorkspaceKey"
+        schema.setdefault("components",{})["securitySchemes"]={scheme:{"type":"apiKey","in":"cookie" if settings.auth_mode=="oidc" else "header","name":cookie_name(settings) if settings.auth_mode=="oidc" else "X-API-Key","description":"OIDC session; project membership, X-Project-ID and CSRF header required for mutations" if settings.auth_mode=="oidc" else "Development/operator only; cannot bypass hosted OIDC"}}
+        schema["components"]["securitySchemes"]["AttemptToken"]={"type":"http","scheme":"bearer","description":"Attempt-scoped worker callback token, not a user or operator credential"}
+        for path,methods in schema["paths"].items():
+            if path.startswith("/api/v1/worker/"):
+                for operation in methods.values():
+                    operation["security"]=[{"AttemptToken":[]}]
+            if path.startswith("/api/v1/") and path!="/api/v1/health" and not path.startswith(("/api/v1/auth/","/api/v1/worker/")):
+                for method,operation in methods.items():
+                    operation["security"]=[{scheme:[]}]
+                    if settings.auth_mode=="oidc":
+                        headers=["X-Project-ID"]+(["X-CSRF-Token","Origin"] if method not in ("get","head","options") else [])
+                        operation.setdefault("parameters",[]).extend({"name":name,"in":"header","required":True,"schema":{"type":"string"}} for name in headers)
+        app.openapi_schema=schema
+        return schema
+    app.openapi=openapi_contract
     return app

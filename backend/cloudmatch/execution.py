@@ -18,7 +18,7 @@ class WorkflowExecution:
         self.assets = coordinator.assets
 
     def current_assignments(self, task, plan):
-        specification, graph, choices, _ = self.svc.compare_workflow(task, persist=False)
+        specification, graph, choices, _ = self.svc.compare_workflow(task, persist=False, variant=plan.snapshot.get("variant", "primary"))
         if plan.snapshot.get("graph_sha256") != graph.fingerprint():
             raise BrokerError("plan_changed", "The workflow changed; compare again", 409)
         storage = hashlib.sha256((self.settings.artifact_bucket + ":" + self.settings.artifact_region).encode()).hexdigest()
@@ -36,7 +36,7 @@ class WorkflowExecution:
                 raise BrokerError("plan_changed", "Prices, program or cloud definition changed; compare again", 409)
         return graph
 
-    def approve(self, task, plan):
+    def approve(self, task, plan, *, review_acknowledged=False):
         if plan.task_id != task.id:
             raise BrokerError("invalid_plan", "This plan belongs to another task", 422)
         task = self.db.scalar(select(Task).where(Task.id == task.id).with_for_update().execution_options(populate_existing=True))
@@ -46,6 +46,8 @@ class WorkflowExecution:
             return self.svc.detail(task.id)
         if task.status != "planned" or not plan.snapshot.get("allocatable") or self.settings.execution_mode != "real":
             raise BrokerError("not_allocatable", "Resolve the plan's allocation blockers before approval", 409)
+        if plan.snapshot.get("requires_review_acknowledgement") and not review_acknowledged:
+            raise BrokerError("review_required", "Acknowledge the structured requirements and unevaluated description before allocation", 409)
         if not coordinator_health(self.db)["healthy"]:
             raise BrokerError("coordinator_unavailable", "The durable coordinator is unavailable. No jobs were queued; restore it and retry.", 409)
         native = all(node["executable"].get("protocol") == "native-v1" for node in task.analysis["graph"]["nodes"])

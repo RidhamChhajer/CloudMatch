@@ -301,3 +301,72 @@ This plan refines the current implementation in place. No new stack, alternate a
 
 ### Release gate
 Preserve history/secrets, no migration needed for JSON specifications/snapshots, verify existing tests, record outcomes/limits in docs/progress.md. Publishing must keep execution disabled unless separately authorized. GCP catalog configuration, production sleep/recovery and real multi-cloud runs remain independent open gates.
+
+
+## Review-driven change backlog — 2026-11-13
+
+Status: **F01–F18 and F20 implemented locally; F19 coverage/UI implemented with GCP operator configuration pending; F21 local PostgreSQL gates passed, live production gates pending**. This is the authoritative follow-up to the 15-agent comparison-only review in outputs/review-15/CloudMatch-15-agent-review.md. It supplements the delivered allocation-first phases above; it does not mark them production-accepted. Ratings are subjective and audit-environment limitations are not production defects. No model-quality dashboard or business-result product is required.
+
+Implement the phases in order, fixing causes and running focused checks before proceeding. Keep the current stack, provider boundaries, planner, schemas and shared UI; replace superseded behavior in place. Preserve history, account isolation, approval gates and honest zero-savings outcomes. No paid job or account setup is authorized by this backlog.
+
+### Phase 1 — planning correctness (highest priority)
+
+- [x] **F01 — Validate service CPU/RAM profiles before ranking.** Confirm current provider documentation and distinguish exact requirements from minimums. Reject unsupported configurations or explicitly select a supported larger allocation when permitted. Show requested versus allocated resources. Carry the selected profile through price calculation, plan fingerprints, approval revalidation, executable resources and adapters; a display-only correction is incomplete. Evidence: R12, R09. Owners: schemas.py, signals.py, service.py, provider adapters, planner.py. Acceptance: the reproduced 0.3 CPU/3.7 GiB and 32 CPU/256 GiB requests never receive an impossible exact-service quote; rounded profiles are priced and executed consistently, without executing jobs in tests.
+- [x] **F02 — Enforce estimate/timeout consistency for every workflow node.** Reuse validation across intact containers and submitted/generated nodes. Reject or identify the precise conflicting node before comparison. Evidence: R06. Owner: schemas.py and analysis.py. Acceptance: a 900-second estimate with a 60-second node timeout fails clearly; valid mixed-stage workflows remain accepted.
+- [x] **F03 — Report known modeled deadline violations.** Track deadline, modeled finish and slack separately from unknown transfer/queue/performance factors. A modeled miss must not disappear behind unverifiable; a modeled fit must not become a guarantee. Evidence: R01, R04, R06. Owner: planner.py and review UI. Acceptance: 1,200 modeled seconds against a 480-second requirement shows a 720-second modeled miss plus uncertainty.
+- [x] **F04 — Explain every excluded destination/profile.** Preserve missing-price, impossible-shape, country-policy and incompatible-executor reasons. Stop silently dropping IBM profile failures. Group common exclusions by provider/reason with affected-part counts; retain per-node evidence where needed. Evidence: R04, R09, R11, R12. Owners: signals.py, service.py, API/UI summaries. Acceptance: every catalog candidate has an explainable outcome; GPU rejection does not suggest price refresh as its remedy.
+
+Phase gate: focused profile/units, timeout, deadline and exclusion regressions; affected approval/provider tests. No new cloud credentials or live execution needed.
+
+### Phase 2 — requirements and assumptions the user can trust
+
+- [x] **F05 — Show an effective-requirements review.** Present structured budget/deadline/country/resource settings and explicitly state which description-only requirements were not evaluated. Do not silently turn prose into enforced compliance or claim a general natural-language policy parser. Ask the user to confirm supported fields; mark unsupported requirements unevaluated. Evidence: R05, R08, R13, R15. Owners: TaskSubmission/analysis and shared form/review components.
+- [x] **F06 — Add a supported optimization preference.** Expose lowest known cost / shortest modeled schedule / explicit trade-off, with the reason it changes ranking. If runtime evidence cannot distinguish clouds, say so; identical runtimes must not imply a fastest-provider result. Evidence: R15, R11. Owners: schemas.py, planner.py, task intake. Keep one policy implementation on the backend.
+- [x] **F07 — Make resource, timing and capacity assumptions explicit.** Show whole-task versus per-item work, startup allowance, configured concurrency, requested/allocated compute footprint, omitted queue waits and evidence type (declared/measured/unknown). Do not multiply a whole-job estimate across items without clear confirmation. Retain bounded concurrency; account quota/capacity remains unknown without verification. Evidence: R02, R08, R09, R13, R15.
+- [x] **F08 — Explain residency scope before submission.** Show broker/control-plane country separately from compute and native external-data locations. Give a concrete configuration-owner/recovery action when a mandatory policy cannot be supported. Preserve the policy and fail-closed checks. Evidence: R05, R07, R08. Do not treat the audit's blank broker country as proof of a production outage.
+
+Phase gate: browser/API checks for accepted versus unevaluated requirements, explicit preferences and actionable policy rejection. Constraints in prose alone must never appear confirmed.
+
+### Phase 3 — the core decomposition decision
+
+- [x] **F09 — Compare equivalent-work execution alternatives together.** Show intact, split on one cloud and distributed placements for the same workload where executable contracts support them. Never invent a runnable intact/batch entry point or assume semantic equivalence. If an alternative cannot be constructed, state the missing contract. Evidence: R02, R15. Owners: analysis.py/decomposition.py, planner.py, persisted snapshots and review UI.
+- [x] **F10 — Show the actual decomposition trade-off.** Report cost, elapsed-time and allocated/requested compute deltas, repeated startup, and known/unknown transfer overhead. Explicitly say when splitting is faster but more expensive, when one cloud wins, and when no distribution benefit is evidenced. Use meaningful more-expensive wording instead of relying on negative savings alone. Evidence: R01, R02, R11, R15.
+- [x] **F11 — Add a developer workload-manifest intake using the existing contracts.** Import/validate inspectable independent items or supported workflow/dependency metadata, including per-item/stage resources and estimates. Reuse native workflow and registered-program schemas; do not introduce another workflow engine. Make clear what was declared, derived or measured. Existing repositories still need an explicit supported build/run contract. Evidence: R03, R07, R09. Unknown code remains intact or needs information.
+
+Phase gate: fair equal-work cases with a declared executable basis; cases where splitting loses; homogeneous one-cloud win and heterogeneous mixed-placement case; unsupported/indivisible inputs. Compare-only tests must create zero attempts.
+
+### Phase 4 — data-aware economics
+
+- [x] **F12 — Add minimal native external-data planning metadata.** Capture provider/region/country, bytes read/written, output destination, shared dependencies, repeated fan-out reads and replication/cache permissions. Label operator-asserted, verified and unknown fields. Planning declarations must not require connected accounts or pretend to verify storage ownership/location. This metadata supports allocation economics, not an ML/business-results dashboard. Evidence: R03, R05, R10, R11.
+- [x] **F13 — Model evidenced data costs and break-even thresholds.** Price applicable transfer/storage/request/network charges with source, unit and timestamp where known; keep unknowns explicit. Compare a source-local baseline, count repeated reads and show how much transfer cost would erase compute savings. Native locality alternatives must use declared/verified native-data origins, not an unrelated default artifact region. Evidence: R10, R11, R13, R15.
+- [x] **F14 — Distinguish known-compute policy, estimated total and unknown charges.** Show cost coverage and ranges/sensitivity where assumptions exist. A supplied total budget remains unverified when required costs are unknown; offer an explicit compute-only policy where appropriate, never silently reinterpret the user's total budget or promise an invoice cap. Evidence: R01, R02, R03, R14.
+
+Phase gate: same compute with materially different data volumes, same-cloud versus cross-cloud movement, shared fan-out reads, missing tariff/location and source-local break-even cases. No fabricated total costs or invented data transfers.
+
+### Phase 5 — decision UI and developer integration
+
+- [x] **F15 — Lead with a compact allocation decision.** Put provider/region, meaningful strategy, per-part assignments, comparison baseline, cost/time/compute deltas and reason together before repeated detail. Group common evidence and collapse large item lists. Preserve accessible shared primitives and mobile readability. Evidence: R08, R09, R11, R13.
+- [x] **F16 — Put decision-critical constraints beside the action.** Show requested budget/deadline, feasibility/uncertainty, expiry, image-verification status and exact next steps near Review/Allocate. Replace empty native Outputs labels. Distinguish intentionally disabled execution from an unhealthy enabled coordinator. Evidence: R07, R08, R13, R14.
+- [x] **F17 — Clarify cloud setup and identities.** Give provider-specific prerequisites and least-privilege runbooks separating broker management identity from container runtime/data identity. Connect accounts only for allocation; billing/discount access remains separate and optional future scope. Evidence: R14.
+- [x] **F18 — Publish typed API responses and auth/error contracts.** Document actual task/analysis/plan/error responses and supported authentication. Surface semantic constraints such as native-only submitted workflows and item placeholders. Add an explicit current-comparison identifier/grouping while retaining immutable history. Evidence: R06, R07, R09. Historical recommendations are not a demonstrated duplicate-current-UI defect.
+- [ ] **F19 — Make supported scale and price coverage visible.** Explain current item/node/concurrency bounds and supported batching/import paths before users hit them. Show fresh/unavailable/stale feeds and recovery actions before claiming broad cloud coverage. Complete the platform GCP catalog configuration separately from customer execution setup. Do not raise safety limits blindly or call the audit's transient stale cache a production outage. Evidence: R01, R09, R11.
+
+Phase gate: a few end-to-end browser journeys for primary intake/review, policy error recovery and API integration; mobile readability and grouped large-case summaries. Separate code changes from environment-only feed configuration.
+
+### Phase 6 — stronger evidence and release acceptance
+
+- [x] **F20 — Add optional measured profiles and sensitivity support.** Reuse accepted program/workload identities to distinguish measurements from declared estimates and provide ranges where justified. Benchmarks require a separately approved execution budget; no automatic paid profiling. Evidence: R01, R02, R03, R11, R15.
+- [ ] **F21 — Complete the outstanding production gates.** Isolated PostgreSQL checks, live hosted sign-in/tenant isolation, sleep/wake and restore/monitoring acceptance remain separate from this comparison audit. Verify selected provider profiles, registry access and bounded real multi-cloud allocation only when accounts and explicit workload approval are available. Do not rate live reliability from disabled controls or synthetic digest images.
+
+### Scope controls
+
+No new stack/repo reorganization, extra providers, ML-quality dashboard, arbitrary-code splitting promise, forced multi-cloud placement, unbounded concurrency or mandatory cloud login for recommendations. Keep fixed caps until a tested batching strategy justifies changes. Personal account pricing remains a later optional improvement; public rates stay the default. Initial harness health errors, agent automation timeouts and deliberately disabled coordinator/execution are not product defects to fix.
+
+Completion requires each checkbox's actual implementation and relevant evidence in docs/progress.md. Completion checkboxes track implementation; deployment and live-provider acceptance are recorded separately in docs/progress.md.
+
+
+### Remaining external gates after coding
+
+- F19: GCP price coverage cannot be verified without the operator Catalog API key and regional meter configuration. The UI/API report that gap; no customer execution account is required for recommendations.
+- F21: live two-cloud allocation/termination, additional real-user OIDC isolation, Render sleep/wake, production restore/alerts and pilot sign-off still need accounts, operator ownership and explicit workload/spend approval. Local tests and staging deployment must not be described as those acceptances.
+- F20 observations are opt-in provider-confirmed coordinator elapsed from matching completed native attempts in the same workspace/runtime/data context. They include polling/queue overhead and do not establish dataset identity or future performance. No benchmark is started by planning.

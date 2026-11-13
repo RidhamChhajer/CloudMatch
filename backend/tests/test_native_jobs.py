@@ -156,3 +156,56 @@ def test_independent_items_generate_real_parts_without_cloud_calls_until_approva
     assert all(any("disabled on the server" in b for b in p["snapshot"]["allocation_blockers"]) for p in disabled_plans)
     for invalid in [dict(container, independence_confirmed=False), dict(container, command=["python", "prefix-{item}"]), dict(container, independent_items=["same", "same"]), dict(container, independent_items=["x"] * 33), dict(container, command=["{item}"])]:
         with pytest.raises(ValidationError): ContainerJob(**invalid)
+
+
+def test_equal_work_intact_and_split_options_dispatch_the_selected_graph(identity_client,tmp_path,monkeypatch):
+    _,workers,_,_,_=configured(identity_client,tmp_path,monkeypatch)
+    for worker in workers.values():worker.validate=lambda job:None
+    payload={"name":"Equal work","objective":"Compare intact and split processing","optimization":"time","container":{"image":IMAGE,"command":["run","{item}"],"independent_items":["a","b","c","d"],"independence_confirmed":True,"estimated_seconds":600,"resources":{"timeout_seconds":3000}},"intact_alternative":{"image":IMAGE,"command":["run-all"],"estimated_seconds":2400,"resources":{"timeout_seconds":3000}},"equivalent_work_confirmed":True}
+    task=identity_client.post("/api/v1/tasks",json=payload).json()
+    response=identity_client.post(f"/api/v1/tasks/{task['id']}/compare")
+    assert response.status_code==200,response.text
+    plans=response.json()["task"]["plans"]
+    assert {p["snapshot"]["variant"] for p in plans}=={"primary","intact"}
+    split=next(p for p in plans if p["snapshot"]["variant"]=="primary")
+    assert split["snapshot"]["same_work_comparison"]["elapsed_delta_seconds"]==-1140
+    assert split["snapshot"]["same_work_comparison"]["compute_delta_usd"]>0
+    intact=next(p for p in plans if p["snapshot"]["variant"]=="intact" and p["snapshot"]["allocatable"])
+    result=approve(identity_client,task["id"],intact)
+    assert len(result["parts"])==1 and result["parts"][0]["specification"]["executable"]["command"]==["run-all"]
+    identity_client.app.state.tick()
+    assert sum(len(w.calls) for w in workers.values())==1
+
+
+def test_completed_profiles_are_opt_in_exact_and_workspace_scoped(identity_client,tmp_path,monkeypatch):
+    from datetime import datetime,timezone,timedelta
+    from sqlalchemy import select
+    from cloudmatch.database import Attempt, Membership
+    from test_identity import login_cookie
+    _,workers,_,_,_=configured(identity_client,tmp_path,monkeypatch)
+    for worker in workers.values():worker.validate=lambda job:None
+    payload={"name":"Profile source","objective":"Allocate a finite CPU worker","container":{"image":IMAGE,"command":["run"],"estimated_seconds":60}}
+    source=identity_client.post("/api/v1/tasks",json=payload).json()
+    plans=identity_client.post(f"/api/v1/tasks/{source['id']}/compare").json()["task"]["plans"]
+    selected=next(p for p in plans if p["snapshot"]["allocatable"])
+    approve(identity_client,source["id"],selected);identity_client.app.state.tick()
+    part=identity_client.get(f"/api/v1/tasks/{source['id']}").json()["parts"][0]
+    attempt=part["attempts"][0]
+    workers[attempt["candidate_id"]].states[attempt["provider_job_id"]]="succeeded"
+    identity_client.app.state.tick()
+    ended=datetime.now(timezone.utc)-timedelta(seconds=60)
+    with identity_client.app.state.sessions() as db:
+        row=db.get(Attempt,attempt["id"]);assert row.status=="succeeded"
+        row.finished_at=ended.isoformat();row.started_at=(ended-timedelta(seconds=30)).isoformat();db.commit()
+    observations=identity_client.get(f"/api/v1/tasks/{source['id']}/observations").json()["observations"]
+    assert observations[0]["attempt_id"]==attempt["id"]
+    profiled=identity_client.post("/api/v1/tasks",json={**payload,"profile_attempt_ids":[attempt["id"]]}).json()
+    plans=identity_client.post(f"/api/v1/tasks/{profiled['id']}/compare").json()["task"]["plans"]
+    matched=next(a for p in plans for a in p["snapshot"]["assignments"] if a["candidate_id"]==attempt["candidate_id"])
+    assert matched["profile_evidence"]["median_seconds"]==30
+    assert matched["estimated_finish_seconds"]-matched["estimated_start_seconds"]==30
+    with identity_client.app.state.sessions() as db:
+        db.scalar(select(Membership).where(Membership.subject=="bob")).role="administrator";db.commit()
+    login_cookie(identity_client,"bob")
+    other=identity_client.post("/api/v1/tasks",json={**payload,"profile_attempt_ids":[attempt["id"]]}).json()
+    assert identity_client.post(f"/api/v1/tasks/{other['id']}/compare").status_code==404

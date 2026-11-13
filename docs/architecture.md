@@ -2,7 +2,7 @@
 
 ## Fixed product and stack
 
-The authoritative contract is project.md. A user submits a developer container, commit-pinned public Dockerfile repository or registered program. CloudMatch validates the execution contract, generates supported stages, compares placements in the user's connected clouds and waits for explicit approval. Native jobs report confirmed exit; artifact programs additionally return verified integrated output. Unknown arbitrary code is not semantically split or executed on the control plane.
+The authoritative contract is project.md. A user submits a developer container, commit-pinned public Dockerfile repository or registered program. CloudMatch validates the execution contract, generates supported stages, compares public-price placements before connections, then validates selected workspace-owned destinations for execution and waits for explicit approval. Native jobs report confirmed exit; artifact programs additionally return verified integrated output. Unknown arbitrary code is not semantically split or executed on the control plane.
 
 Keep Next.js/React/TypeScript, FastAPI/Pydantic, SQLAlchemy/Alembic, PostgreSQL and official cloud credential/SDK clients. The frontend is a static Next.js export served by FastAPI at the same origin as the API and OIDC callbacks. Node is a build/development dependency, not another production server. There is no custom production reverse proxy or duplicated API.
 
@@ -122,3 +122,12 @@ IBM Code Engine uses the same provider boundary in cloud_jobs.py, workspace cred
 ContainerJob optionally carries up to 32 unique independent_items and explicit independence confirmation. analysis.py substitutes each item into exactly one complete {item} command argument after the executable, producing deterministic native WorkflowNodes. Item strings are literal arguments, not generated shell fragments. The developer's entry point owns item semantics, independent side effects and data access; unknown code is not inspected/executed to infer safety. Ordinary containers remain single nodes. Nodes reuse the existing pricing/planner, immutable approval, attempt dispatch and native provider adapters; no new persistence layer or schema migration.
 
 planner.py records estimated peak overlapping workers and requested CPU/RAM-time including declared startup. Aggregate compute does not decrease merely because execution overlaps. Lowest-compute ranking and schedule explanations remain distinct from execution readiness and unknown total costs. Existing JSON snapshots stay readable; no history is rewritten.
+
+
+## Review-driven planning extensions
+
+Existing schemas.py owns optimization, same-work alternative, external-data/tariff and profile-reference contracts plus typed API responses. Existing service.py resolves workspace ownership, creates primary/intact alternatives, groups exclusions and binds allocated resources and timing evidence to approval fingerprints. Existing planner.py handles cost/time/explicit monetary trade-off, comparable declared-data economics, modeled deadline/cap diagnostics and requested/allocated footprints. Execution selects the persisted variant's graph and requires explicit structured-requirement review acknowledgement; immutable history is retained. No new service, database table, credential path or alternate engine is introduced.
+
+Tariffs and native source locations are operator assertions, never promoted to verified billing/residency. Unknown/stale prices remain unknown; total budgets remain unverified with missing charges. Data-aware ranking applies only when alternatives have comparable declared coverage. The source-local break-even is a compute-saving allowance per modeled GiB, not an actual tariff. Data bindings are bounded to 512 per comparison.
+
+Optional observations reference completed provider-confirmed native attempts through project-scoped access. Exact executable, runtime/worker, allocation and declared-data context must match. Median/range uses observed elapsed including coordinator polling overhead; missing or old context falls back to declared estimates. Task data and completed histories are never rewritten for profiling. JSON manifests use TaskSubmission validation and cannot run import/build scripts. Public status and OpenAPI documentation do not alter runtime authorization.

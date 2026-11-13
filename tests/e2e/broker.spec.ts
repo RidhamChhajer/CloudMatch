@@ -19,14 +19,14 @@ async function fixture(page: Page, oidc = false) {
     if (path === "/tasks" && request.method() === "POST") {
       const specification = request.postDataJSON();
       if (specification.asset_ids.length) expect(state.uploaded).toBe(true);
-      state.status = specification.program_id || specification.container ? "ready_to_compare" : "needs_information";
-      state.task = {id: "task", name: specification.name, specification, created_at: "2026-11-12T00:00:00Z", analysis: {status: state.status, classification: specification.container ? {family:"container"} : specification.program_id ? {family: "batch"} : undefined, graph: specification.container?.independent_items?.length ? {nodes: specification.container.independent_items.map((item: string, i: number) => ({...nodes[0], id: `item-${i+1}`, label: `Work item ${i+1}: ${item}`, inputs: {}, outputs: {}, executable: {...specification.container, command: specification.container.command.map((arg: string) => arg === "{item}" ? item : arg)}}))} : specification.program_id || specification.container ? {nodes} : null, questions: specification.program_id || specification.container ? [] : [{field: "program_id", message: "Select an approved program containing your actual model or processing code."}], facts: []}};
+      state.status = specification.program_id || specification.container || specification.workflow ? "ready_to_compare" : "needs_information";
+      state.task = {id: "task", name: specification.name, specification, created_at: "2026-11-12T00:00:00Z", analysis: {status: state.status, classification: specification.container ? {family:"container"} : specification.program_id ? {family: "batch"} : undefined, graph: specification.workflow ? specification.workflow : specification.container?.independent_items?.length ? {nodes: specification.container.independent_items.map((item: string, i: number) => ({...nodes[0], id: `item-${i+1}`, label: `Work item ${i+1}: ${item}`, inputs: {}, outputs: {}, executable: {...specification.container, command: specification.container.command.map((arg: string) => arg === "{item}" ? item : arg)}}))} : specification.program_id || specification.container ? {nodes} : null, questions: specification.program_id || specification.container ? [] : [{field: "program_id", message: "Select an approved program containing your actual model or processing code."}], facts: []}};
       return route.fulfill({status: 201, json: task()});
     }
     if (path === "/tasks") return route.fulfill({json: state.task ? [{...task(), family: state.task.analysis.classification?.family || null, kind: "workflow"}] : []});
     if (path === "/tasks/task") return route.fulfill({json: task()});
     if (path === "/tasks/task/compare") {state.status = "planned"; return route.fulfill({json: {task: task(), message: "No cloud jobs started."}});}
-    if (path === "/tasks/task/approve") {expect(request.postDataJSON()).toEqual({plan_id: "plan"}); state.starts++; state.status = "running"; return route.fulfill({json: task()});}
+    if (path === "/tasks/task/approve") {expect(request.postDataJSON()).toEqual({plan_id: "plan", review_acknowledged: true}); state.starts++; state.status = "running"; return route.fulfill({json: task()});}
     if (path === "/tasks/task/outputs/result") return route.fulfill({json: {url: "https://objects.example/result"}});
     return route.fulfill({status: 404, json: {error: {message: "Unexpected isolated test request: " + path}}});
   });
@@ -214,5 +214,23 @@ test("independent item intake validates the contract and generates reviewable pa
   await expect(page.getByRole("heading", {name: "Work item 1: batch-a", exact: true})).toBeVisible();
   await expect(page.getByRole("heading", {name: "Work item 2: batch-b", exact: true})).toBeVisible();
   expect(state.task.specification.container.independent_items).toEqual(["batch-a", "batch-b"]);
+  expect(state.starts).toBe(0);
+});
+
+
+test("workload manifest import preserves workflow and explicit planning preferences", async ({page}) => {
+  const state=await fixture(page);
+  await page.goto("/?view=new");
+  await page.getByLabel("Task source",{exact:true}).click();
+  await page.getByRole("option",{name:"Workload manifest (JSON)",exact:true}).click();
+  const image="registry.example/app@sha256:"+"a".repeat(64);
+  const manifest={name:"Manifest workload",objective:"Allocate two declared business stages",optimization:"balanced",time_value_usd_per_hour:25,parameters:{},asset_ids:[],allowed_countries:[],maximum_total_usd:null,deadline_seconds:null,workflow:{version:1,strategy:"company-workflow/1",nodes:[{id:"prepare",label:"Prepare contracts",task_type:"job",inputs:{},outputs:{},depends_on:[],estimated_seconds:60,executable:{image,command:["prepare"],protocol:"native-v1",resources:{cpu_cores:1,memory_gb:2,timeout_seconds:600}}}],final_outputs:{}}};
+  await page.getByLabel("Workload manifest",{exact:true}).setInputFiles({name:"workload.json",mimeType:"application/json",buffer:Buffer.from(JSON.stringify(manifest))});
+  await expect(page.getByLabel("Task name",{exact:true})).toHaveValue("Manifest workload");
+  await expect(page.getByLabel("Value of one hour saved (USD)",{exact:true})).toHaveValue("25");
+  await page.getByRole("button",{name:"Analyze task",exact:true}).click();
+  await expect(page.getByRole("heading",{name:"Prepare contracts",exact:true})).toBeVisible();
+  expect(state.task.specification.workflow.nodes[0].executable.command).toEqual(["prepare"]);
+  expect(state.task.specification.optimization).toBe("balanced");
   expect(state.starts).toBe(0);
 });

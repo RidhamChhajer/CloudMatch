@@ -59,7 +59,7 @@ def test_duplicate_approvals_and_competing_coordinators_reserve_once(identity_cl
         with client.app.state.sessions() as db:
             service = Coordinator(db, client.app.state.settings, client.app.state.signals, client.app.state.adapters, "a", assets=client.app.state.asset_store)
             gate.wait(timeout=5)
-            return service.approve(identifier, plan["id"])["approved_plan_id"]
+            return service.approve(identifier, plan["id"], review_acknowledged=True)["approved_plan_id"]
     with ThreadPoolExecutor(max_workers=2) as pool:
         assert list(pool.map(lambda _: approve(), range(2))) == [plan["id"], plan["id"]]
     with client.app.state.sessions() as db:

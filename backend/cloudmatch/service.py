@@ -3,14 +3,24 @@ import hashlib
 import hmac
 import json
 from uuid import uuid4
+from pydantic import ValidationError
 from sqlalchemy import select
 from .core import BrokerError
 from .database import Task, Plan, Part, Attempt, Asset, TaskAsset, AuditEvent, serialize, now, coordinator_health
 from .schemas import TaskSubmission, WorkflowGraph, WorkloadInput
-from .planner import build_workflow_plans
+from .planner import build_workflow_plans, rank_workflow_plans
 from .operations import templates
 from .analysis import load_programs, analyze
 
+
+
+def exclusion_summary(rejected):
+    grouped = {}
+    for item in rejected:
+        key = (item["candidate_id"], item["reason"])
+        entry = grouped.setdefault(key, {"candidate_id": item["candidate_id"], "reason": item["reason"], "node_ids": []})
+        entry["node_ids"].append(item["node_id"])
+    return [{**entry, "affected_parts": len(entry["node_ids"])} for entry in grouped.values()]
 
 
 class Coordinator:
@@ -46,13 +56,19 @@ class Coordinator:
             else:
                 raise BrokerError("project_required", "Sign in to a project before submitting work", 403)
         if specification.allowed_countries and self.settings.worker_country_code not in specification.allowed_countries:
-            raise BrokerError("broker_residency", "The broker's configured country must satisfy the task's residency policy", 422)
+            raise BrokerError("broker_residency", f"Broker/control-plane country is {self.settings.worker_country_code or 'unconfigured'}; policy allows {', '.join(specification.allowed_countries)}. An operator must provide a compatible broker location; changing compute region alone does not resolve this policy", 422)
         assets = list(self.db.scalars(select(Asset).where(Asset.id.in_(specification.asset_ids), Asset.project_id == self.project_id).order_by(Asset.id).with_for_update()))
         if len(assets) != len(specification.asset_ids) or any(asset.status == "deleted" for asset in assets):
             raise BrokerError("not_found", "One or more attached assets are unavailable in this project", 404)
         if specification.allowed_countries and any(asset.country_code not in specification.allowed_countries for asset in assets):
             raise BrokerError("asset_residency", "Attached assets have unknown or disallowed storage countries", 422)
         analysis = analyze(specification, assets, load_programs(self.settings.config_dir))
+        analysis["requirements_review"] = {
+            "optimization": specification.optimization, "time_value_usd_per_hour": specification.time_value_usd_per_hour,
+            "maximum_compute_usd": specification.maximum_compute_usd, "maximum_total_usd": specification.maximum_total_usd, "deadline_seconds": specification.deadline_seconds,
+            "allowed_countries": specification.allowed_countries, "broker_country": self.settings.worker_country_code or None,
+            "description_evaluation": "The objective is descriptive text, not an enforced policy. Only structured fields are evaluated; compliance, fastest-provider claims and other prose requirements are not inferred.",
+        }
         snapshot = specification.model_dump(mode="json")
         task = Task(project_id=self.project_id, name=specification.name, specification=snapshot, analysis=analysis,
             status=analysis["status"], options={}, headers=[], row_count=0,
@@ -67,9 +83,15 @@ class Coordinator:
         task = self.get(Task, identifier)
         parts = self.parts(identifier)
         attempts = list(self.db.scalars(select(Attempt).join(Part).where(Part.task_id == identifier).order_by(Attempt.created_at)))
+        plans = [serialize(p) for p in self.db.scalars(select(Plan).where(Plan.task_id == identifier).order_by(Plan.created_at.desc(), Plan.snapshot["recommendation_rank"].as_integer()))]
         return {**serialize(task), "parts": [{**serialize(part), "attempts": [serialize(a) for a in attempts if a.part_id == part.id]} for part in parts],
-            "plans": [serialize(p) for p in self.db.scalars(select(Plan).where(Plan.task_id == identifier).order_by(Plan.created_at.desc(), Plan.snapshot["recommendation_rank"].as_integer()))],
+            "plans": plans, "current_comparison_id": plans[0]["snapshot"].get("comparison_id") if plans else None,
             "completed_parts": sum(p.status == "succeeded" for p in parts), "result_available": task.status == "succeeded" and task.result is not None}
+
+    def observations(self, identifier):
+        self.get(Task,identifier)
+        values=self.db.scalars(select(Attempt).join(Part).where(Part.task_id==identifier,Attempt.native.is_(True),Attempt.status=="succeeded").order_by(Attempt.finished_at.desc()).limit(32))
+        return {"observations":[{"attempt_id":a.id,"candidate_id":a.candidate_id,"started_at":a.started_at,"finished_at":a.finished_at,"basis":"Provider-confirmed native elapsed, not pure application runtime"} for a in values]}
 
     def compare(self, identifier):
         task = self.get(Task, identifier)
@@ -77,12 +99,15 @@ class Coordinator:
             raise BrokerError("historical_read_only", "Earlier CSV tasks are read-only. Submit a workflow task instead.", 409)
         return self.compare_workflow(task)
 
-    def compare_workflow(self, task, *, persist=True):
+    def compare_workflow(self, task, *, persist=True, variant="primary"):
         if persist and (task.approved_plan_id or task.status == "cancelled"):
             raise BrokerError("invalid_state", "Approved or cancelled work cannot be replanned", 409)
         if not task.analysis or task.analysis["status"] != "ready_to_compare":
             raise BrokerError("needs_information", "Resolve the analysis questions before comparing destinations", 409)
-        specification = TaskSubmission(**task.specification)
+        try:
+            specification = TaskSubmission(**task.specification)
+        except ValidationError:
+            raise BrokerError("invalid_saved_contract", "Saved workload no longer satisfies validation; review estimates/timeouts and submit a corrected task. History is preserved.", 422) from None
         native = all(node["executable"].get("protocol") == "native-v1" for node in task.analysis["graph"]["nodes"])
         if self.assets and not native:
             self.assets.check_countries(specification.allowed_countries)
@@ -96,12 +121,40 @@ class Coordinator:
         current = analyze(specification, attached, load_programs(self.settings.config_dir))
         if current.get("graph_sha256") != task.analysis["graph_sha256"] or current["facts"] != task.analysis["facts"]:
             raise BrokerError("analysis_changed", "The approved program or inspected inputs changed. Submit a fresh task for analysis.", 409)
+        if variant == "intact":
+            if not specification.intact_alternative:
+                raise BrokerError("invalid_plan", "No equivalent intact executable was supplied", 409)
+            specification = specification.model_copy(update={"container": specification.intact_alternative, "workflow": None, "intact_alternative": None, "equivalent_work_confirmed": False})
+            graph = WorkflowGraph.model_validate(analyze(specification, [], {})["graph"])
+        elif variant != "primary":
+            raise BrokerError("invalid_plan", "Unknown execution variant", 409)
+        unknown_data_nodes = {node for data in specification.external_data for node in data.node_ids} - {node.id for node in graph.nodes}
+        if unknown_data_nodes:
+            raise BrokerError("invalid_data_binding", "External data refers to unknown nodes: " + ", ".join(sorted(unknown_data_nodes)), 422)
+        if sum(len(data.node_ids) if data.node_ids else len(graph.nodes) for data in specification.external_data)>512:
+            raise BrokerError("data_binding_limit", "Limit external-data declarations to 512 part bindings per comparison", 422)
         choices, rejected = {}, []
         parallelism = min(2, self.settings.maximum_active_attempts)
+        from datetime import datetime, timezone
+        from statistics import median
+        data_price_freshness = [(d.id,target,0 <= (datetime.now(timezone.utc)-datetime.fromisoformat(rate.observed_at.replace("Z","+00:00"))).total_seconds() <= 30*86400) for d in specification.external_data for target,rate in sorted(d.tariffs.items())]
+        observations=[]
+        for value in specification.profile_attempt_ids:
+            attempt=self.get(Attempt,value)
+            if attempt.status!="succeeded" or not attempt.native or not attempt.started_at or not attempt.finished_at:
+                continue
+            part=self.get(Part,attempt.part_id)
+            approved=self.get(Plan,attempt.plan_id).snapshot
+            assignment=next((row for row in approved.get("assignments",[]) if row["node_id"]==part.node_key),{})
+            ended=datetime.fromisoformat(attempt.finished_at.replace("Z","+00:00"))
+            elapsed=(ended-datetime.fromisoformat(attempt.started_at.replace("Z","+00:00"))).total_seconds()
+            if elapsed>0 and 0 <= (datetime.now(timezone.utc)-ended).total_seconds() <= 30*86400:
+                observations.append({"id":attempt.id,"candidate_id":attempt.candidate_id,"allocation":assignment.get("allocated_resources"),"context":assignment.get("profile_context_fingerprint"),"elapsed":elapsed})
         workers = {worker["id"]: worker for worker in templates(self.registry)}
         for node in graph.nodes:
             choices[node.id] = []
             request = WorkloadInput(name=node.label, container_image=node.executable.image, cpu_cores=node.executable.resources.cpu_cores, memory_gb=node.executable.resources.memory_gb, command=node.executable.command, protocol=node.executable.protocol, timeout_seconds=node.executable.resources.timeout_seconds, estimated_seconds=node.estimated_seconds)
+            local_sources = [data for data in specification.external_data if not data.node_ids or node.id in data.node_ids]
             for signal in self.signals.candidates(request):
                 price = signal["provenance"]["cost"]
                 reason = None
@@ -109,6 +162,8 @@ class Coordinator:
                     reason = "Destination violates the task's country restriction"
                 elif node.executable.resources.gpu_count:
                     reason = "No verified GPU executor is supported"
+                elif signal.get("rejection_reason"):
+                    reason = signal["rejection_reason"]
                 elif price["source"] != "public_price_api" or price["stale"]:
                     reason = "No fresh public CPU/memory price; sample data cannot enable a recommendation"
                 if reason:
@@ -121,21 +176,52 @@ class Coordinator:
                     compatible = worker["cpu_cores"] == request.cpu_cores and worker["memory_gb"] >= request.memory_gb
                     # IBM uses decimal GB. Quote the full allocated profile, including RAM rounded up above the request.
                     signal = next(s for s in self.signals.candidates(request.model_copy(update={"memory_gb": worker["memory_gb"]})) if s["id"] == signal["id"])
+                allocated = signal.get("allocated_resources") or {"cpu_cores": request.cpu_cores, "memory_gb": worker["memory_gb"] if worker and compatible else request.memory_gb}
                 if compatible and native:
                     try:
                         self.registry.real[signal["id"]].validate(request)
                     except (BrokerError, ValueError):
                         compatible = False
+                profile_context=hashlib.sha256(json.dumps({"executable":node.executable.model_dump(mode="json"),"worker":worker,"data":[d.model_dump(mode="json") for d in specification.external_data],"candidate_id":signal["id"]},sort_keys=True).encode()).hexdigest()
+                observed=[(row["id"],row["elapsed"]) for row in observations if row["candidate_id"]==signal["id"] and row["allocation"]==allocated and row["context"]==profile_context]
+                profile=None if not observed else {"attempt_ids":[row[0] for row in observed],"median_seconds":median(row[1] for row in observed),"minimum_seconds":min(row[1] for row in observed),"maximum_seconds":max(row[1] for row in observed),"basis":"Provider-confirmed elapsed as observed by coordinator, includes polling overhead; exact image/command/allocated shape, same workspace"}
                 choices[node.id].append({"id": signal["id"], "provider": signal["provider"], "region": signal["region"],
                     "connection_id": worker.get("connection_id") if worker else None, "connection_revision": worker.get("connection_revision") if worker else None,
-                    "cost_per_second": signal["cost"] / 60, "slots": max(1, min(8, self.settings.destination_concurrency.get(signal["id"], 2))),
+                    "profile_context_fingerprint":profile_context, "profile_evidence": profile, "modeled_duration_seconds": profile["median_seconds"] if profile else None, "cost_per_second": signal["cost"] / 60, "slots": max(1, min(8, self.settings.destination_concurrency.get(signal["id"], 2))),
                     "billing_floor_seconds": 1 if signal["provider"] == "azure" else 60, "execution_ready": compatible,
-                    "storage_local": signal["provider"] == "aws" and signal["region"] == self.settings.artifact_region,
-                    "execution_fingerprint": hashlib.sha256(json.dumps({"worker": worker, "cost": signal["cost"], "slots": max(1, min(8, self.settings.destination_concurrency.get(signal["id"], 2))), "parallelism": parallelism}, sort_keys=True).encode()).hexdigest(),
+                    "storage_local": bool(local_sources) and all(data.provider == signal["provider"] and data.region == signal["region"] for data in local_sources) if native else bool(self.settings.artifact_bucket) and signal["provider"] == "aws" and signal["region"] == self.settings.artifact_region,
+                    "execution_fingerprint": hashlib.sha256(json.dumps({"worker": worker, "allocated_resources": allocated, "profile": profile, "data_price_freshness": data_price_freshness, "cost": signal["cost"], "slots": max(1, min(8, self.settings.destination_concurrency.get(signal["id"], 2))), "parallelism": parallelism}, sort_keys=True).encode()).hexdigest(),
+                    "requested_resources": {"cpu_cores": request.cpu_cores, "memory_gb": request.memory_gb}, "allocated_resources": allocated,
                     "evidence": {**price, "provider_timeout_seconds": worker.get("provider_timeout_seconds") if worker and native else None, "billing_floor_basis": "conservative planning assumption, not verified IBM invoice minimum" if signal["provider"] == "ibm" else "provider billing floor", "executor": "configured_definition_matches" if compatible else "not_verified_for_this_program_and_resource_shape"}})
         if not persist:
             return specification, graph, choices, rejected
+        exclusions = exclusion_summary(rejected)
         snapshots = build_workflow_plans(graph, choices, specification, ttl=self.settings.plan_ttl_seconds, parallelism=parallelism, startup=self.settings.worker_startup_seconds)
+        for snapshot in snapshots:
+            snapshot["variant"] = "primary"
+        if specification.intact_alternative:
+            alt_spec, alt_graph, alt_choices, alt_rejected = self.compare_workflow(task, persist=False, variant="intact")
+            alternatives = build_workflow_plans(alt_graph, alt_choices, alt_spec, ttl=self.settings.plan_ttl_seconds, parallelism=parallelism, startup=self.settings.worker_startup_seconds)
+            for snapshot in alternatives:
+                snapshot.update(variant="intact", execution_graph=alt_graph.model_dump(mode="json"), exclusion_summary=exclusion_summary(alt_rejected))
+            snapshots.extend(alternatives)
+            intact = min(alternatives, key=lambda plan: plan["compute_usd"], default=None)
+            for snapshot in snapshots:
+                snapshot["same_work_comparison"] = None if not intact else {
+                    "basis": "Developer-confirmed same work; separate executable/time contracts, not measured equivalence",
+                    "intact_compute_usd": intact["compute_usd"], "compute_delta_usd": snapshot["compute_usd"] - intact["compute_usd"],
+                    "elapsed_delta_seconds": snapshot["estimated_seconds_excluding_transfer"] - intact["estimated_seconds_excluding_transfer"],
+                    "vcpu_seconds_delta": snapshot["compute_footprint"]["vcpu_seconds"] - intact["compute_footprint"]["vcpu_seconds"],
+                }
+            snapshots = rank_workflow_plans(snapshots, specification)
+        else:
+            for snapshot in snapshots:
+                snapshot["same_work_comparison"] = None
+                snapshot["decomposition_comparison_limit"] = "No equivalent intact executable contract supplied; no same-work speedup or savings can be established"
+        local = min((snapshot for snapshot in snapshots if specification.external_data and all(edge["source"] == edge["destination"] for edge in snapshot["data_economics"]["edges"])), key=lambda s:s["compute_usd"], default=None)
+        for snapshot in snapshots:
+            moved = sum(edge["read_gib"]+edge["write_gib"] for edge in snapshot["data_economics"]["edges"] if edge["source"] != edge["destination"])
+            snapshot["source_local_comparison"] = None if not local else {"local_compute_usd": local["compute_usd"], "compute_saving_usd": local["compute_usd"]-snapshot["compute_usd"], "moved_gib": moved, "break_even_usd_per_gib": max(0,local["compute_usd"]-snapshot["compute_usd"])/moved if moved else None, "basis":"Compute difference per modeled moved GiB; not a verified transfer price or total saving"}
         comparison_id, compared_at = str(uuid4()), now()
         for rank, snapshot in enumerate(snapshots):
             if self.settings.execution_mode != "real":
@@ -145,28 +231,28 @@ class Coordinator:
             snapshot["recommendation_rank"] = rank
             snapshot["storage_origin_fingerprint"] = hashlib.sha256((self.settings.artifact_bucket + ":" + self.settings.artifact_region).encode()).hexdigest()
             snapshot["storage_region"] = self.settings.artifact_region
-            snapshot["rejected_destinations"] = rejected
+            snapshot.setdefault("exclusion_summary", exclusions)
             if not native and (not self.settings.artifact_bucket or not self.settings.worker_callback_url.startswith("https://")):
                 snapshot["allocatable"] = False
                 snapshot["allocation_blockers"].append("Private artifact storage and a reachable HTTPS worker callback are required")
             if native and specification.allowed_countries:
                 snapshot["allocatable"] = False
                 snapshot["allocation_blockers"].append("Native program-managed data locations cannot be verified against the required residency policy")
-            if not coordinator_health(self.db)["healthy"]:
+            if self.settings.execution_mode == "real" and not coordinator_health(self.db)["healthy"]:
                 snapshot["allocatable"] = False
                 snapshot["allocation_blockers"].append("The durable coordinator is not healthy; an operator must restore it before allocation")
             self.db.add(Plan(task_id=task.id, snapshot=snapshot, created_at=compared_at))
         task.status = "planned" if snapshots else "ready_to_compare"
         self.db.commit()
-        return {"task": self.detail(task.id), "rejected": rejected,
-            "message": "Advisory workflow comparisons use fresh public prices. Review missing costs and execution readiness; no cloud jobs started." if snapshots else "No compatible fresh-priced destinations. Review constraints and refresh real price evidence."}
+        return {"task": self.detail(task.id), "rejected": rejected, "exclusion_summary": exclusions,
+            "message": "Advisory workflow comparisons use fresh public prices. Review missing costs and execution readiness; no cloud jobs started." if snapshots else "No eligible destinations: " + "; ".join(dict.fromkeys(item["reason"] for item in rejected))}
 
-    def approve(self, identifier, plan_id):
+    def approve(self, identifier, plan_id, review_acknowledged=False):
         task, plan = self.get(Task, identifier), self.get(Plan, plan_id)
         if task.specification is None:
             raise BrokerError("historical_read_only", "Earlier tasks cannot launch new executions", 409)
         from .execution import WorkflowExecution
-        return WorkflowExecution(self).approve(task, plan)
+        return WorkflowExecution(self).approve(task, plan, review_acknowledged=review_acknowledged)
 
     def token(self, identifier):
         return hmac.new(self.settings.api_key.encode(), ("cloudmatch-part:" + identifier).encode(), hashlib.sha256).hexdigest()

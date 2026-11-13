@@ -55,3 +55,17 @@ Shared controls own focus, keyboard behavior, hover/pressed/disabled/busy states
 The primary output is the decomposition and allocation decision. Native independent-item intake uses existing Field controls and ContainerJob validation: unique bounded item identifiers, a literal {item} argument and explicit independence confirmation. No per-cloud stage authoring or manual partition count. Missing independence/contract blocks submission with preserved input.
 
 Review explains why the task stays intact or splits, each generated part's executable/dependencies, its assigned cloud, estimated start/finish and readiness. A recommendation is explicitly lowest estimated CPU/RAM cost among generated alternatives, never guaranteed cheapest total cost. Requested vCPU/GiB-seconds and scheduled peak concurrency are separate from elapsed time. Single-stage plans never claim parallelism. Older plan snapshots omit new optional evidence without breaking display. Existing outputs/logs stay available as operational details; do not add ML/model-quality flows.
+
+
+## Review correctness evidence
+
+Resource evidence distinguishes requested limits from feasible allocated service profiles; public advisory quotes reject unsupported shapes. Deadline review shows requested time and known modeled misses separately from unresolved timing. New plan snapshots store grouped destination exclusions with affected-node counts/IDs; existing snapshots remain readable. No apparent deadline fit or resource-profile match establishes account capacity or verified execution.
+
+
+## Effective requirements and decision review
+
+Description text is not automatically enforced policy. Intake/detail show structured requirements, broker country, optimization and assumptions. Paid confirmation explicitly acknowledges this scope; the backend requires review_acknowledged for new plan snapshots. Cost/time trade-off requires an explicit monetary time value. Preferences affect generated alternatives/ranking without claiming a measured fastest cloud.
+
+Plan headings identify provider/region. Selected review appears before long alternatives with nearby constraints, expiry, image verification status, blockers and setup actions. Per-part rows collapse for larger plans. Same-work alternatives require a supplied runnable intact contract and explicit equivalence declaration; selected variant determines review graph and actual approved parts. Missing alternatives remain unavailable rather than inferred. Declared data/tariff evidence is expandable and labeled unverified; known data subtotal is not a total invoice estimate. No registry-pull success is fabricated.
+
+Manifest input is bounded JSON and uses the existing typed contract. Invalid imports preserve the form; imports never execute code. Public feed availability and intake/capacity limits are visible. Native output rows explain external responsibility. Provider setup separates login, broker-management identity and container runtime identity. Existing visual tokens/shared controls remain canonical.

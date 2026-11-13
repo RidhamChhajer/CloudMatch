@@ -167,6 +167,7 @@ def test_ibm_comparison_quotes_full_allocated_memory(identity_client, tmp_path, 
     adapter = IBMAdapter(client, "us-south", IBMDeployment(project=PROJECT, job="base"))
     identity_client.app.state.adapters.real = {"ibm:us-south": adapter}
     monkeypatch.setattr("cloudmatch.service.templates", templates)
+    monkeypatch.setattr("cloudmatch.operations.templates", templates)
     quoted = []
     def signals(job):
         quoted.append(job.memory_gb)
@@ -182,3 +183,13 @@ def test_ibm_comparison_quotes_full_allocated_memory(identity_client, tmp_path, 
     assert plan["assignments"][0]["execution_ready"]
     assert plan["assignments"][0]["cost_per_second"] == pytest.approx(.01 * memory / 60)
     assert not any(c["method"] == "POST" for c in state["calls"])
+    persisted = result.json()["task"]["plans"][0]
+    assert plan["assignments"][0]["allocated_resources"]["memory_gb"] == pytest.approx(memory)
+    adapter.definition["scale_memory_limit"] = "8G"
+    denied = identity_client.post(f"/api/v1/tasks/{task['id']}/approve", json={"plan_id": persisted["id"], "review_acknowledged": True})
+    assert denied.status_code == 409 and denied.json()["error"]["code"] == "plan_changed"
+    adapter.definition["scale_memory_limit"] = "4G"
+    approved = identity_client.post(f"/api/v1/tasks/{task['id']}/approve", json={"plan_id": persisted["id"], "review_acknowledged": True})
+    assert approved.status_code == 200, approved.text
+    identity_client.app.state.tick()
+    assert state["run"]["scale_memory_limit"] == "4G"

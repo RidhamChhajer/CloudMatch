@@ -21,6 +21,7 @@ class WorkloadInput(BaseModel):
 class ApproveInput(BaseModel):
     model_config = ConfigDict(extra="forbid")
     plan_id: str = Field(min_length=1, max_length=36)
+    review_acknowledged: bool = False
 
 
 class ReconcileInput(BaseModel):
@@ -94,6 +95,8 @@ class WorkflowNode(Contract):
     @model_validator(mode="after")
     def port_names(self):
         import re
+        if self.estimated_seconds > self.executable.resources.timeout_seconds:
+            raise ValueError(f"Node {self.id}: estimated work exceeds its runtime timeout")
         if self.executable.protocol == "artifact-v1" and not self.outputs:
             raise ValueError("Artifact workers must declare verified outputs")
         if self.executable.protocol == "native-v1" and self.parameters:
@@ -182,20 +185,83 @@ class ContainerJob(Executable):
         return self
 
 
+class DataTariff(Contract):
+    outbound_usd_per_gib: float = Field(ge=0, le=1000)
+    return_usd_per_gib: float = Field(ge=0, le=1000)
+    source_url: str = Field(min_length=8, max_length=2048)
+    observed_at: str
+
+    @model_validator(mode="after")
+    def evidence(self):
+        from urllib.parse import urlsplit
+        from datetime import datetime, timezone
+        url=urlsplit(self.source_url)
+        if url.scheme != "https" or not url.hostname or url.username or url.password:
+            raise ValueError("Tariff evidence needs an HTTPS URL without credentials; it is not fetched automatically")
+        observed=datetime.fromisoformat(self.observed_at.replace("Z","+00:00"))
+        if observed.tzinfo is None or (datetime.now(timezone.utc)-observed).total_seconds() < 0:
+            raise ValueError("Tariff observations need a timezone and must not be in the future")
+        return self
+
+
+class ExternalData(Contract):
+    id: str = Field(pattern=r"^[a-z][a-z0-9_-]{0,63}$")
+    provider: Literal["aws","gcp","azure","ibm"]
+    region: str = Field(pattern=r"^[a-z0-9-]{1,64}$")
+    country_code: str | None = Field(None,pattern=r"^[A-Z]{2}$")
+    node_ids: list[str] = Field(default_factory=list,max_length=100)
+    read_gib_per_part: float = Field(ge=0,le=1000000)
+    write_gib_per_part: float = Field(0,ge=0,le=1000000)
+    tariffs: dict[str,DataTariff] = Field(default_factory=dict,max_length=32)
+    storage_request_usd_per_run: float | None = Field(None,ge=0,le=1000000)
+
+    @model_validator(mode="after")
+    def bindings(self):
+        import re
+        if len(set(self.node_ids))!=len(self.node_ids) or any(not re.fullmatch(r"[a-z][a-z0-9_-]{0,63}",node) for node in self.node_ids):
+            raise ValueError("Data node bindings must be unique workflow identifiers")
+        if any(not re.fullmatch(r"(?:aws|gcp|azure|ibm):[a-z0-9-]{1,64}",target) for target in self.tariffs):
+            raise ValueError("Tariff destinations must use provider:region identifiers")
+        return self
+
+
+
 class TaskSubmission(Contract):
     name: str = Field(min_length=1, max_length=120)
     objective: str = Field(min_length=10, max_length=4000)
     asset_ids: list[str] = Field(default_factory=list, max_length=16)
     container: ContainerJob | None = None
     workflow: WorkflowGraph | None = None
+    intact_alternative: ContainerJob | None = None
+    equivalent_work_confirmed: bool = False
     program_id: str | None = Field(None, pattern=r"^[a-z][a-z0-9_-]{0,63}$")
     parameters: dict = Field(default_factory=dict)
     allowed_countries: list[str] = Field(default_factory=list, max_length=20)
+    profile_attempt_ids: list[str] = Field(default_factory=list,max_length=32)
+    external_data: list[ExternalData] = Field(default_factory=list,max_length=32)
+    maximum_compute_usd: float | None = Field(None,gt=0)
+    optimization: Literal["cost", "time", "balanced"] = "cost"
+    time_value_usd_per_hour: float | None = Field(None, gt=0, le=100000)
     maximum_total_usd: float | None = Field(None, gt=0)
     deadline_seconds: int | None = Field(None, ge=60, le=604800)
 
     @model_validator(mode="after")
     def bounded(self):
+        if len(set(self.profile_attempt_ids)) != len(self.profile_attempt_ids) or any(not value or len(value)>36 for value in self.profile_attempt_ids):
+            raise ValueError("Profile attempt IDs must be unique bounded identifiers")
+        if len({d.id for d in self.external_data}) != len(self.external_data):
+            raise ValueError("External data IDs must be unique")
+        if self.intact_alternative and any(d.node_ids for d in self.external_data):
+            raise ValueError("Equivalent variants require data declarations applicable to every part, not variant-specific node IDs")
+        if self.intact_alternative:
+            if not self.equivalent_work_confirmed or not (self.container and self.container.independent_items or self.workflow):
+                raise ValueError("An intact alternative requires independent items or a workflow and explicit same-work confirmation")
+            if self.intact_alternative.independent_items:
+                raise ValueError("The intact alternative must be one finite invocation")
+        elif self.equivalent_work_confirmed:
+            raise ValueError("Same-work confirmation needs an executable intact alternative")
+        if self.optimization == "balanced" and self.time_value_usd_per_hour is None:
+            raise ValueError("Balanced planning requires an explicit value for an hour of saved time")
         if sum(value is not None for value in (self.container, self.workflow, self.program_id)) > 1:
             raise ValueError("Choose a container, workflow or registered program")
         if (self.container or self.workflow) and self.parameters:
@@ -227,3 +293,87 @@ class TaskSubmission(Contract):
         return self
 
 
+
+
+class ResponseContract(BaseModel):
+    model_config = ConfigDict(extra="allow")
+
+
+class ErrorDetail(ResponseContract):
+    code: str | None = None
+    message: str
+
+
+class ErrorResponse(ResponseContract):
+    error: ErrorDetail
+
+
+class AssignmentResponse(ResponseContract):
+    node_id: str
+    candidate_id: str
+    provider: str
+    region: str
+    compute_usd: float
+    execution_ready: bool
+    evidence: dict
+
+
+class PlanSnapshotResponse(ResponseContract):
+    title: str | None = None
+    assignments: list[AssignmentResponse] | None = None
+    compute_usd: float | None = None
+    estimated_seconds_excluding_transfer: float | None = None
+    allocatable: bool | None = None
+    allocation_blockers: list[str] | None = None
+    comparison_id: str | None = None
+    expires_at: str | None = None
+    variant: str | None = None
+    optimization: str | None = None
+    unknown_costs: list[str] | None = None
+
+
+class PlanResponse(ResponseContract):
+    id: str
+    snapshot: PlanSnapshotResponse
+
+
+class AnalysisResponse(ResponseContract):
+    status: str
+    graph: WorkflowGraph | dict | None = None
+    questions: list[dict] = Field(default_factory=list)
+    requirements_review: dict | None = None
+
+
+class TaskResponse(ResponseContract):
+    id: str
+    name: str
+    status: str
+    specification: TaskSubmission | dict | None = None
+    analysis: AnalysisResponse | None = None
+    plans: list[PlanResponse] = Field(default_factory=list)
+    parts: list[dict] = Field(default_factory=list)
+    current_comparison_id: str | None = None
+    approved_plan_id: str | None = None
+
+
+class ExclusionResponse(ResponseContract):
+    candidate_id: str
+    reason: str
+    node_ids: list[str]
+    affected_parts: int
+
+
+class CompareResponse(ResponseContract):
+    task: TaskResponse
+    rejected: list[dict]
+    exclusion_summary: list[ExclusionResponse] = Field(default_factory=list)
+    message: str
+
+
+class TaskSummaryResponse(ResponseContract):
+    id: str
+    name: str
+    status: str
+    created_at: str
+    family: str | None = None
+    kind: Literal["workflow","historical"]

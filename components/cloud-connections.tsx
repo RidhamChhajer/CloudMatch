@@ -5,7 +5,7 @@ import {api, dateTime, providerName, type Connection, type Template} from "@/lib
 import {Button} from "./ui/button";
 import {Status} from "./ui/status";
 
-const guides: Record<string, {url: string; command: string; steps: string[]}> = {
+export const guides: Record<string, {url: string; command: string; steps: string[]}> = {
   aws: {url: "https://docs.aws.amazon.com/cli/latest/userguide/cli-configure-sign-in.html", command: "aws login --profile cloudmatch --region ap-south-1", steps: ["Sign in on the API host using the AWS CLI.", "Configure the ECS cluster, reusable artifact-v1 worker definition, subnet and security group in CLOUDMATCH_AWS_DEPLOYMENTS.", "Run the documented AWS Compose overlay with a CloudMatch API key. This enables future billable submissions."]},
   gcp: {url: "https://docs.cloud.google.com/run/docs/create-jobs", command: "gcloud auth application-default login", steps: ["Create a project with billing, Cloud Run and Artifact Registry enabled.", "Publish the artifact-v1 worker and configure a single-task Cloud Run Job. Set CLOUDMATCH_GCP_DEPLOYMENTS.", "Configure ADC credentials, the GCP credential library and verified pricing meters on the API host."]},
   azure: {url: "https://learn.microsoft.com/en-us/azure/container-apps/jobs", command: "az login", steps: ["Choose an enabled subscription and create a Container Apps environment.", "Configure a manual artifact-v1 Container Apps Job and CLOUDMATCH_AZURE_DEPLOYMENTS.", "Make the Azure login or managed identity and Azure credential library available to the API host."]},

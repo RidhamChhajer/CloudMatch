@@ -99,3 +99,35 @@ Use this when your existing program accepts one independent item identifier per 
 3. Set CPU/RAM, estimated work and runtime limit per item. Analyze generates one executable part per item. Without the item contract the container stays intact.
 4. Compare without cloud connections. Inspect placement, estimated schedule, requested compute footprint, unknown costs and single-cloud alternatives. Identical items may all belong on one cloud; distribution alone is not a saving.
 5. Connect compatible selected accounts, recompare and explicitly approve. Existing coordinator concurrency limits apply. Execution and live cross-cloud acceptance remain separate from a successful comparison.
+
+
+## Service resource feasibility
+
+Public advisory quotes now validate the named finite-job service, even without a connection. AWS Fargate, Azure Container Apps Consumption and GCP Cloud Run Jobs use exact submitted CPU/RAM limits; invalid pairs are excluded instead of priced as imaginary configurations. IBM preserves decimal-GB tier rounding and quotes its allocated memory. Plan evidence distinguishes requested from allocated resources; profile changes require a new comparison before approval. Service feasibility alone does not verify registry architecture, quota or regional capacity.
+
+Profile references checked 2026-11-13:
+- https://docs.aws.amazon.com/AmazonECS/latest/developerguide/task_definition_parameters.html
+- https://learn.microsoft.com/en-us/azure/container-apps/containers
+- https://docs.cloud.google.com/run/docs/configuring/jobs/memory-limits
+- https://cloud.ibm.com/docs/codeengine?topic=codeengine-mem-cpu-combo
+
+
+## Requirements, preferences and workload manifests
+
+Use structured fields for budgets, deadlines, countries and optimization. The objective remains descriptive; HIPAA, encryption, retention and other prose-only requirements are not inferred as enforced policy. The effective-requirements panel repeats accepted fields and the broker country. Approval requires review_acknowledged=true after reviewing the plan; an API caller must acknowledge it explicitly. Login/broker/runtime identities remain separate.
+
+Planning preferences are cost, time or balanced. Balanced requires time_value_usd_per_hour: the score combines known modeled cost with that explicit monetary value of elapsed time. No provider speed claim is made without matched observations. maximum_compute_usd is a modeled compute-only cap; maximum_total_usd is a total-budget requirement and stays unverified while other charges are unknown.
+
+The new Workload manifest (JSON) option imports the existing TaskSubmission contract, up to 256 KiB, without running scripts. /openapi.json documents inputs and typed outputs/authentication. Use native-v1 for submitted developer workflow nodes; each needs an executable and valid resources/timing. Maximum 32 independent items, 100 workflow nodes and 512 external-data part bindings. Break larger work into an explicitly supported contract; increasing limits alone does not prove scalability.
+
+To compare equivalent work, supply intact_alternative as a finite ContainerJob with the actual whole-batch entry point, resource limits and whole-job estimate; set equivalent_work_confirmed=true. The primary container must declare independent items, or supply a native workflow. Each split item's estimate remains per item. Do not reuse a whole-job estimate as every item's estimate. CloudMatch compares supplied executable variants and dispatches the selected graph after approval; it does not invent a batch entry point or prove semantic equivalence.
+
+external_data is an optional list: id, provider, region, optional country_code, optional node_ids (empty applies to every part), read_gib_per_part, write_gib_per_part, optional storage_request_usd_per_run and tariffs keyed by provider:region. Tariffs require outbound_usd_per_gib, return_usd_per_gib, a noncredential HTTPS source_url and timezone-aware observed_at. Locations/tariffs remain operator assertions, not verified cloud facts. Evidence older than 30 days is not used. The model counts reads/writes for each selected part; no unverified caching or same-region free traffic is assumed. Missing rates stay unknown. Data-aware ranking is used only with comparable declared coverage; other charges can remain unpriced, so total-budget acceptance is not manufactured.
+
+The source-local comparison reports compute savings and the movement-price break-even per GiB where a source-local alternative exists. It is an allowance calculation, not a provider tariff or evidence a transfer should occur. Requested and allocated footprints are modeled resource-time, not measured CPU utilization.
+
+## Optional completed-run observations
+
+GET /api/v1/tasks/{id}/observations lists up to 32 eligible completed native attempt identities in your workspace. A later manifest may opt into them through profile_attempt_ids. The planner verifies ownership, provider-confirmed success, exact executable/runtime/data context and allocated resources; records older than 30 days or without matching context are ignored. Median/minimum/maximum refer to coordinator-observed provider elapsed, including polling/queue overhead, not pure application runtime or a future speed guarantee. Plans expose sample IDs and timing basis. Missing evidence falls back to declared estimates plus startup. Planning does not start benchmark jobs.
+
+GET /api/v1/signals/status reports public pricing coverage; POST /api/v1/signals/refresh refreshes public evidence without executing tasks. GCP needs operator catalog key/meter configuration, not customer execution credentials. Preserve source timestamps and never treat a refreshed-HTTP-200 message alone as proof every destination succeeded.

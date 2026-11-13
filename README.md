@@ -63,3 +63,6 @@ Start with [the account/program guide](docs/provider-setup.md), then [Google sig
 Not allocating a task avoids workload compute launches. Hosting, databases, storage, requests, registry retention, logs and egress can still be billed. The default USD 0.50 per-task compute-exposure policy is not an invoice cap. Free Render sleep is accepted for this initial installation. Dispatch/monitoring pause while asleep; provider-side timeouts and deployed sleep/wake acceptance are required. Neon TLS connections/migrations still need live verification.
 
 [Product and MVP](docs/project.md) · [Architecture and sole project tree](docs/architecture.md) · [Development rules](docs/rules.md) · [Evidence model](docs/signals.md)
+
+
+Allocation review now supports explicit cost/time/monetary trade-offs, effective structured requirements, feasible service profiles, same-work intact alternatives, JSON workload manifests, operator-declared data economics and opt-in completed-run observations. These are bounded planning contracts, not arbitrary code splitting or verified total-cost predictions. Review and allocation remain separate; new approvals explicitly acknowledge the structured requirement scope. See docs/provider-setup.md for field semantics and IMPLEMENTATION.md for checked implementation items versus external acceptance gates.

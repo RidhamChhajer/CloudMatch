@@ -78,7 +78,7 @@ def configured(client, tmp_path, monkeypatch, family="batch"):
 
 
 def approve(client, identifier, plan):
-    response = client.post(f"/api/v1/tasks/{identifier}/approve", json={"plan_id": plan["id"]})
+    response = client.post(f"/api/v1/tasks/{identifier}/approve", json={"plan_id": plan["id"], "review_acknowledged": True})
     assert response.status_code == 200, response.text
     return response.json()
 
@@ -235,7 +235,7 @@ def test_missing_output_blocks_dependents_and_stale_coordinator_blocks_approval(
     with client.app.state.sessions() as db:
         db.get(ServiceHeartbeat, "coordinator").observed_at = time.time() - 121
         db.commit()
-    assert client.post(f"/api/v1/tasks/{identifier}/approve", json={"plan_id": plan["id"]}).json()["error"]["code"] == "coordinator_unavailable"
+    assert client.post(f"/api/v1/tasks/{identifier}/approve", json={"plan_id": plan["id"], "review_acknowledged": True}).json()["error"]["code"] == "coordinator_unavailable"
     with client.app.state.sessions() as db:
         assert list(db.scalars(select(Attempt))) == []
         db.get(ServiceHeartbeat, "coordinator").observed_at = time.time()
@@ -257,7 +257,7 @@ def test_reduced_capacity_requires_recomparison_and_billing_floor_keeps_its_actu
     _, workers, identifier, old_plan, _ = configured(client, tmp_path, monkeypatch)
     settings = client.app.state.settings
     settings.maximum_active_attempts = 1
-    response = client.post(f"/api/v1/tasks/{identifier}/approve", json={"plan_id": old_plan["id"]})
+    response = client.post(f"/api/v1/tasks/{identifier}/approve", json={"plan_id": old_plan["id"], "review_acknowledged": True})
     assert response.status_code == 409 and response.json()["error"]["code"] == "plan_changed"
     compared = client.post(f"/api/v1/tasks/{identifier}/compare").json()["task"]["plans"]
     current = next(plan for plan in compared if plan["snapshot"]["global_parallelism"] == 1)
@@ -277,3 +277,14 @@ def test_reduced_capacity_requires_recomparison_and_billing_floor_keeps_its_actu
     assert plan["snapshot"]["compute_usd"] == .005
     approve(client, task["id"], plan)
     assert not any(worker.calls for worker in workers.values())
+
+
+def test_requirements_are_explicit_and_acknowledged_before_allocation(identity_client,tmp_path,monkeypatch):
+    _,workers,identifier,plan,_=configured(identity_client,tmp_path,monkeypatch)
+    task=identity_client.get(f"/api/v1/tasks/{identifier}").json()
+    assert "not an enforced policy" in task["analysis"]["requirements_review"]["description_evaluation"]
+    denied=identity_client.post(f"/api/v1/tasks/{identifier}/approve",json={"plan_id":plan["id"]})
+    assert denied.status_code==409 and denied.json()["error"]["code"]=="review_required"
+    assert not identity_client.get(f"/api/v1/tasks/{identifier}").json()["parts"]
+    assert not any(worker.calls for worker in workers.values())
+    assert approve(identity_client,identifier,plan)["approved_plan_id"]==plan["id"]
