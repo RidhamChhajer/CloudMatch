@@ -234,3 +234,23 @@ test("workload manifest import preserves workflow and explicit planning preferen
   expect(state.task.specification.optimization).toBe("balanced");
   expect(state.starts).toBe(0);
 });
+
+
+test("a late manifest read cannot populate another project's draft", async ({page}) => {
+  await page.addInitScript(()=>{
+    const original=Blob.prototype.text;
+    Blob.prototype.text=function(){const read=original.call(this);return new Promise<string>(resolve=>{(window as any).finishManifest=()=>read.then(resolve);});};
+  });
+  await fixture(page,true);
+  await page.goto("/");
+  await page.getByLabel("Project",{exact:true}).click();await page.getByRole("option",{name:"a",exact:true}).click();
+  await page.getByRole("navigation").getByRole("link",{name:"New task",exact:true}).click();
+  await page.getByLabel("Task source",{exact:true}).click();await page.getByRole("option",{name:"Workload manifest (JSON)",exact:true}).click();
+  await page.getByLabel("Workload manifest",{exact:true}).setInputFiles({name:"private-a.json",mimeType:"application/json",buffer:Buffer.from(JSON.stringify({name:"Private project A",objective:"Must stay in the original project"}))});
+  await page.getByLabel("Project",{exact:true}).click();await page.getByRole("option",{name:"b",exact:true}).click();
+  await page.getByRole("dialog").getByRole("button",{name:"Change project",exact:true}).click();
+  await page.evaluate(()=>{(window as any).finishManifest();});
+  await page.getByRole("navigation").getByRole("link",{name:"New task",exact:true}).click();
+  await expect(page.getByLabel("Task name",{exact:true})).toHaveValue("");
+  await expect(page.getByLabel("Desired outcome",{exact:true})).toHaveValue("");
+});
