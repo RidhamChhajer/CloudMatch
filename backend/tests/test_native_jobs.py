@@ -209,3 +209,23 @@ def test_completed_profiles_are_opt_in_exact_and_workspace_scoped(identity_clien
     login_cookie(identity_client,"bob")
     other=identity_client.post("/api/v1/tasks",json={**payload,"profile_attempt_ids":[attempt["id"]]}).json()
     assert identity_client.post(f"/api/v1/tasks/{other['id']}/compare").status_code==404
+
+
+def test_tariff_validity_changes_require_recomparison_before_approval(identity_client,tmp_path,monkeypatch):
+    from datetime import datetime,timezone,timedelta
+    from cloudmatch.database import Task
+    _,workers,_,_,_=configured(identity_client,tmp_path,monkeypatch)
+    for worker in workers.values():worker.validate=lambda job:None
+    rate={"outbound_usd_per_gib":.1,"return_usd_per_gib":.1,"source_url":"https://example.com/operator-tariff","observed_at":(datetime.now(timezone.utc)-timedelta(days=29)).isoformat()}
+    payload={"name":"Tariff freshness","objective":"Compare declared data economics","container":{"image":IMAGE,"command":["run"]},"external_data":[{"id":"data","provider":"aws","region":"region","read_gib_per_part":1,"storage_request_usd_per_run":0,"tariffs":{"aws:region":rate}}]}
+    task=identity_client.post("/api/v1/tasks",json=payload).json()
+    plans=identity_client.post(f"/api/v1/tasks/{task['id']}/compare").json()["task"]["plans"]
+    plan=next(p for p in plans if p["snapshot"]["allocatable"])
+    with identity_client.app.state.sessions() as db:
+        row=db.get(Task,task["id"])
+        changed={**row.specification};changed["external_data"][0]["tariffs"]["aws:region"]["observed_at"]=(datetime.now(timezone.utc)-timedelta(days=31)).isoformat()
+        from sqlalchemy.orm.attributes import flag_modified
+        row.specification=changed;flag_modified(row,"specification");db.commit()
+    response=identity_client.post(f"/api/v1/tasks/{task['id']}/approve",json={"plan_id":plan["id"],"review_acknowledged":True})
+    assert response.status_code==409 and response.json()["error"]["code"]=="plan_changed"
+    assert not identity_client.get(f"/api/v1/tasks/{task['id']}").json()["parts"]
