@@ -229,3 +229,36 @@ def test_tariff_validity_changes_require_recomparison_before_approval(identity_c
     response=identity_client.post(f"/api/v1/tasks/{task['id']}/approve",json={"plan_id":plan["id"],"review_acknowledged":True})
     assert response.status_code==409 and response.json()["error"]["code"]=="plan_changed"
     assert not identity_client.get(f"/api/v1/tasks/{task['id']}").json()["parts"]
+
+
+def test_aws_only_execution_keeps_other_cloud_recommendations(identity_client, tmp_path, monkeypatch):
+    from sqlalchemy import select, func
+    from cloudmatch.database import Attempt
+    from cloudmatch import service
+    client = identity_client
+    _, workers, _, _, _ = configured(client, tmp_path, monkeypatch)
+    workers["aws:region"].validate = lambda job: None
+    client.app.state.adapters.real = {"aws:region": workers["aws:region"]}
+    profiles = [row for row in service.templates(None) if row["provider"] == "aws"]
+    monkeypatch.setattr("cloudmatch.service.templates", lambda registry: profiles)
+    monkeypatch.setattr(client.app.state.signals, "candidates", lambda job: [
+        {"id": provider + ":region", "provider": provider, "region": "region", "country_code": "IN", "cost": rate,
+         "provenance": {"cost": {"source": "public_price_api", "stale": False, "observed_at": "2026-12-02T00:00:00Z"}}}
+        for provider, rate in (("aws", .001), ("gcp", .002), ("azure", .003), ("ibm", .004))])
+    task = client.post("/api/v1/tasks", json={"name": "AWS connected", "objective": "Run our existing application", "container": {"image": IMAGE, "command": ["python", "main.py"], "estimated_seconds": 60}}).json()
+    compared = client.post(f"/api/v1/tasks/{task['id']}/compare")
+    assert compared.status_code == 200, compared.text
+    plans = compared.json()["task"]["plans"]
+    assert {a["provider"] for p in plans for a in p["snapshot"]["assignments"]} == {"aws", "gcp", "azure", "ibm"}
+    aws = next(p for p in plans if p["snapshot"]["assignments"][0]["provider"] == "aws")
+    assert aws["snapshot"]["allocatable"]
+    for plan in plans:
+        if plan is aws:
+            continue
+        assert not plan["snapshot"]["allocatable"]
+        assert client.post(f"/api/v1/tasks/{task['id']}/approve", json={"plan_id": plan["id"], "review_acknowledged": True}).status_code == 409
+    with client.app.state.sessions() as db:
+        assert db.scalar(select(func.count()).select_from(Attempt)) == 0
+    approved = approve(client, task["id"], aws)
+    assert all(a["candidate_id"] == "aws:region" for p in approved["parts"] for a in p["attempts"])
+    assert all(not worker.calls for worker in workers.values())

@@ -1,10 +1,15 @@
 import {test, expect, type Page} from "@playwright/test";
 const csv = "n\n1\n2\n3\n";
-async function fixture(page: Page, oidc = false) {
+async function fixture(page: Page, oidc = false, awsOnly = false) {
   const state = {starts: 0, uploaded: false, status: "ready_to_compare", task: undefined as any, projectReads: [] as string[]};
   const executable = {image: "registry.example/worker@sha256:" + "a".repeat(64), command: ["python", "-m", "program"], resources: {cpu_cores: 1, memory_gb: 2, timeout_seconds: 900}};
   const nodes = [{id: "prepare", label: "Prepare dataset", task_type: "preparation", inputs: {dataset: {asset_id: "asset", node_id: null}}, outputs: {data: {format: "csv", maximum_bytes: 1000}}, depends_on: [], estimated_seconds: 30, executable}, {id: "integrate", label: "Create final report", task_type: "integration", inputs: {data: {node_id: "prepare", output: "data"}}, outputs: {result: {format: "json", maximum_bytes: 1000}}, depends_on: [], estimated_seconds: 30, executable}];
-  const plan = {id: "plan", snapshot: {recommended: true, peak_parallel_workers: 1, compute_footprint: {vcpu_seconds: 120, gib_seconds: 240, basis: "Isolated declared fixture"}, placement_summary: "2 clouds; 2 executable parts; 1 peak concurrent worker", recommendation_reason: "Lowest estimated CPU/RAM cost among generated alternatives", title: "Configured workflow", comparison_id: "comparison", assignments: nodes.map((node, i) => ({node_id: node.id, provider: i ? "gcp" : "aws", region: "region", candidate_id: (i ? "gcp" : "aws") + ":region", compute_usd: .001, execution_ready: true, evidence: {source: "public_price_api", observed_at: "2026-11-12T00:00:00Z", executor: "configured_definition_matches", source_url: null}})), compute_usd: .002, estimated_seconds_excluding_transfer: 120, expires_at: "2099-01-01T00:00:00Z", graph_sha256: "test-only", allocatable: true, allocation_blockers: [], unknown_costs: ["Transfer and storage"], cost_scope: "CPU and memory only", budget_status: "not_set", deadline_status: "not_set", timing_source: "Operator estimates", method: "Bounded list scheduling", baselines: [{provider: "aws", compute_usd: .003, estimated_seconds_excluding_transfer: 120, global_parallelism: 2}], transfers: []}};
+  const plan = {id: "plan", snapshot: {recommended: true, peak_parallel_workers: 1, compute_footprint: {vcpu_seconds: 120, gib_seconds: 240, basis: "Isolated declared fixture"}, placement_summary: "2 clouds; 2 executable parts; 1 peak concurrent worker", recommendation_reason: "Lowest estimated CPU/RAM cost among generated alternatives", title: "Configured workflow", comparison_id: "comparison", assignments: nodes.map((node, i) => ({node_id: node.id, provider: i ? "gcp" : "aws", region: "region", candidate_id: (i ? "gcp" : "aws") + ":region", compute_usd: .001, execution_ready: true, evidence: {source: "public_price_api", observed_at: "2026-11-12T00:00:00Z", executor: "configured_definition_matches", source_url: null}})), compute_usd: .002, estimated_seconds_excluding_transfer: 120, expires_at: "2099-01-01T00:00:00Z", graph_sha256: "test-only", allocatable: true, allocation_blockers: [] as string[], unknown_costs: ["Transfer and storage"], cost_scope: "CPU and memory only", budget_status: "not_set", deadline_status: "not_set", timing_source: "Operator estimates", method: "Bounded list scheduling", baselines: [{provider: "aws", compute_usd: .003, estimated_seconds_excluding_transfer: 120, global_parallelism: 2}], transfers: []}};
+  if (awsOnly) {
+    plan.snapshot.allocatable = false;
+    plan.snapshot.allocation_blockers = ["Compatible cloud execution configuration is not verified"];
+    plan.snapshot.assignments[1].execution_ready = false;
+  }
   const task = () => ({...state.task, status: state.status, approved_plan_id: state.starts ? "plan" : null, plans: state.status === "planned" || state.starts ? [plan] : [], parts: state.starts ? nodes.map((node, i) => ({id: "part-" + i, position: i + 1, node_key: node.id, status: state.status === "succeeded" ? "succeeded" : "running", attempts: []})) : [], completed_parts: state.status === "succeeded" ? 2 : 0, result_available: state.status === "succeeded"});
   await page.route("https://objects.example/**", route => route.fulfill({status: 200, headers: {"access-control-allow-origin": "*", "access-control-allow-headers": "*", "content-disposition": 'attachment; filename="result.json"'}, contentType: "application/json", body: '{"sum":6}'}));
   await page.route("**/api/v1/**", async route => {
@@ -253,4 +258,21 @@ test("a late manifest read cannot populate another project's draft", async ({pag
   await page.getByRole("navigation").getByRole("link",{name:"New task",exact:true}).click();
   await expect(page.getByLabel("Task name",{exact:true})).toHaveValue("");
   await expect(page.getByLabel("Desired outcome",{exact:true})).toHaveValue("");
+});
+
+
+test("unconnected plan opens setup without authorizing execution", async ({page}) => {
+  const state = await fixture(page, false, true);
+  await fill(page);
+  await page.getByLabel("Approved program or model", {exact: true}).click();
+  await page.getByRole("option", {name: /^Company batch processor/}).click();
+  await page.getByRole("button", {name: "Analyze task", exact: true}).click();
+  await page.getByRole("button", {name: "Compare plans", exact: true}).click();
+  await page.getByRole("button", {name: "Review plan", exact: true}).click();
+  await page.getByRole("button", {name: "Set up clouds to run", exact: true}).click();
+  await expect(page.getByRole("dialog")).toContainText("Google Cloud / region");
+  await expect(page.getByRole("dialog")).not.toContainText("AWS / region");
+  await page.getByRole("button", {name: "Open cloud connections", exact: true}).click();
+  await expect(page.getByRole("heading", {name: "Connect your execution destinations.", exact: true})).toBeVisible();
+  expect(state.starts).toBe(0);
 });

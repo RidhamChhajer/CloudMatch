@@ -20,7 +20,7 @@ services:
       - key: CLOUDMATCH_WORKER_COUNTRY_CODE
         value: SG
       - key: CLOUDMATCH_EXECUTION_MODE
-        value: disabled
+        value: real
       - key: CLOUDMATCH_DATABASE_URL
         sync: false
       - key: CLOUDMATCH_CONNECTION_KEYS
