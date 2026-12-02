@@ -57,12 +57,13 @@ export async function logoutSession() {
 }
 
 async function read<T>(response: Response): Promise<T> {
-  const data = await response.json();
+  const data = await response.json().catch(() => null);
   if (response.status === 401 && authState?.mode === "oidc") {
     authLoad = undefined; authState = undefined; csrf = ""; project = "";
     window.dispatchEvent(new Event("cloudmatch-session-expired"));
   }
-  if (!response.ok) throw new Error(data.error?.message || "Request failed. Your saved task is preserved.");
+  if (!response.ok) throw new Error(data?.error?.message || `Server request failed (${response.status}). Your saved task is preserved. Retry when the service is available.`);
+  if (data === null) throw new Error("The server returned an incomplete response. Reload the task to check its status before retrying.");
   return data;
 }
 

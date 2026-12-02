@@ -135,6 +135,12 @@ Final staging acceptance: runtime commit 3f1cf86 is live at https://cloudmatch.o
 
 ## Execution opt-in and connection setup (2026-12-02)
 
+### Review-day intermittent comparison failure: rollout in progress
+
+Render logs at the reported failure showed SQLAlchemy pool acquisition timeouts during OIDC authorization. Synchronous database work in async request middleware could block the event loop while waiting for occupied connections. Authorization and request-audit database work now run in threads. Request service dependencies use function scope so their database sessions close before response middleware tries to write the audit event, avoiding nested acquisition with a full pool. The frontend also gives a recoverable error for empty/non-JSON failure responses instead of exposing a JSON parser exception; incomplete successful responses advise checking task state before retrying.
+
+Verification: 20 identity/native-job/connection backend tests passed, including concurrent-request responsiveness while authorization waits and successful audited submission with a one-connection pool. Three targeted browser journeys passed (manifest preferences, explicit allocation flow, empty-response recovery); production build passed. The user confirmed a fresh comparison succeeded on the existing deployment. The issue recurred as request 8082e831-7aba-49ef-9620-2e0d31a8c0d5; its trace confirms timeout in authorization before the endpoint runs. Publishing the tested fix after that recurrence; live rollout verification follows. It does not change saved tasks, account configuration or execution mode.
+
 Enabled real execution in this installation and the Render blueprint. Public-price recommendations remain independent of connected accounts. Selecting an unready plan now offers a setup dialog listing only unready provider/region destinations; it opens Cloud connections without approving work. After setup, compare again to validate the current connection and obtain a fresh executable plan. Existing approval, role, expiry, coordinator and compute-policy checks remain enforced.
 
 Verification: native-job backend regression covers an AWS-only runtime retaining all four provider recommendations, rejecting unconnected plans without attempts, and queuing only the approved AWS plan through an injected provider boundary. Browser regression covers the missing-destination dialog and navigation without approval. No live workload was authorized for testing.

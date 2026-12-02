@@ -276,3 +276,17 @@ test("unconnected plan opens setup without authorizing execution", async ({page}
   await expect(page.getByRole("heading", {name: "Connect your execution destinations.", exact: true})).toBeVisible();
   expect(state.starts).toBe(0);
 });
+
+
+test("empty comparison error preserves the saved task and explains recovery", async ({page}) => {
+  const state = await fixture(page);
+  await fill(page);
+  await page.getByLabel("Approved program or model", {exact: true}).click();
+  await page.getByRole("option", {name: /^Company batch processor/}).click();
+  await page.getByRole("button", {name: "Analyze task", exact: true}).click();
+  await page.route("**/api/v1/tasks/task/compare", route => route.fulfill({status: 503, body: ""}));
+  await page.getByRole("button", {name: "Compare plans", exact: true}).click();
+  await expect(page.getByRole("alert").filter({hasText: "Server request failed (503)"})).toContainText("Your saved task is preserved.");
+  await expect(page.getByRole("heading", {name: "Generated workflow", exact: true})).toBeVisible();
+  expect(state.starts).toBe(0);
+});

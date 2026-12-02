@@ -40,6 +40,51 @@ def login_cookie(client, subject="alice"):
     client.headers.update({"Origin": "https://workspace.example", "X-CSRF-Token": me.json()["csrf_token"]})
 
 
+def test_waiting_for_identity_database_does_not_block_other_requests(identity_client, monkeypatch):
+    from concurrent.futures import ThreadPoolExecutor
+    from threading import Event
+    from cloudmatch import main
+    login_cookie(identity_client)
+    entered, released = Event(), Event()
+    original = main.authorize
+
+    def waiting_authorization(*args):
+        entered.set()
+        if not released.wait(3):
+            raise RuntimeError("Identity database wait blocked the event loop")
+        return original(*args)
+
+    monkeypatch.setattr(main, "authorize", waiting_authorization)
+    with ThreadPoolExecutor(max_workers=1) as pool:
+        pending = pool.submit(identity_client.get, "/api/v1/tasks")
+        assert entered.wait(3)
+        try:
+            assert identity_client.get("/api/v1/health").status_code == 200
+        finally:
+            released.set()
+        assert pending.result(timeout=5).status_code == 200
+
+
+def test_endpoint_releases_database_connection_before_request_audit(identity_client):
+    from sqlalchemy import create_engine
+    client = identity_client
+    login_cookie(client)
+    sessions = client.app.state.sessions
+    original = sessions.kw["bind"]
+    url = client.app.state.settings.database_url
+    bounded = create_engine(url, connect_args={"check_same_thread": False} if url.startswith("sqlite") else {"prepare_threshold": None},
+                            pool_size=1, max_overflow=0, pool_timeout=0.2)
+    sessions.configure(bind=bounded)
+    try:
+        response = client.post("/api/v1/tasks", json={"name": "Audit connection reuse", "objective": "Review a finite application workload"})
+        assert response.status_code == 201, response.text
+        with sessions() as db:
+            assert db.scalar(select(AuditEvent).where(AuditEvent.action == "POST:/api/v1/tasks:201")) is not None
+    finally:
+        sessions.configure(bind=original)
+        bounded.dispose()
+
+
 def test_deployed_configuration_cannot_fall_back_to_local_key_or_sqlite():
     with pytest.raises(ValidationError, match="OIDC"):
         Settings(environment="production")

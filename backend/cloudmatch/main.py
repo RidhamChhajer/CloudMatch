@@ -110,17 +110,19 @@ def create_app(settings=None, *, monitor=True):
         protected = request.url.path.startswith("/api/v1/") and request.url.path != "/api/v1/health" and not request.url.path.startswith(("/api/v1/worker/", "/api/v1/auth/"))
         if protected and settings.auth_mode == "oidc":
             try:
-                authorize(request, settings, sessions)
+                await asyncio.to_thread(authorize, request, settings, sessions)
             except BrokerError as error:
                 return JSONResponse({"error": {"code": error.code, "message": error.message}}, status_code=error.status, headers={"Cache-Control": "no-store"})
         if protected and settings.auth_mode == "local_key" and settings.api_key and not secrets.compare_digest(request.headers.get("X-API-Key", ""), settings.api_key):
             return JSONResponse({"error": {"code": "unauthorized", "message": "A valid workspace API key is required"}}, status_code=401, headers={"Cache-Control": "no-store"})
         response = await call_next(request)
         if protected and settings.auth_mode == "oidc" and request.method not in ("GET", "HEAD", "OPTIONS"):
-            with sessions() as audit:
-                issuer, subject = request.state.identity
-                audit.add(AuditEvent(issuer=issuer, subject=subject, project_id=request.state.project_id, action=f"{request.method}:{request.url.path}:{response.status_code}"[:120]))
-                audit.commit()
+            def record_audit():
+                with sessions() as audit:
+                    issuer, subject = request.state.identity
+                    audit.add(AuditEvent(issuer=issuer, subject=subject, project_id=request.state.project_id, action=f"{request.method}:{request.url.path}:{response.status_code}"[:120]))
+                    audit.commit()
+            await asyncio.to_thread(record_audit)
         response.headers["X-Request-ID"] = identifier
         response.headers["Cache-Control"] = "public, max-age=31536000, immutable" if request.url.path.startswith("/_next/static/") else "no-store"
         response.headers["X-Content-Type-Options"] = "nosniff"
@@ -176,7 +178,7 @@ def create_app(settings=None, *, monitor=True):
             "migration_version": migration, "coordinator": coordinator, "worker_callback_configured": bool(settings.worker_callback_url)}
 
     @app.get("/api/v1/operations")
-    def operational_state(svc=Depends(service)):
+    def operational_state(svc=Depends(service, scope="function")):
         query = select(Attempt.status, func.count()).join(Part).join(Task)
         if svc.project_id is not None:
             query = query.where(Task.project_id == svc.project_id)
@@ -186,19 +188,19 @@ def create_app(settings=None, *, monitor=True):
             "maximum_task_compute_usd": settings.maximum_task_compute_usd, "execution_mode": settings.execution_mode}
 
     @app.get("/api/v1/connections")
-    def connections(svc=Depends(service)):
+    def connections(svc=Depends(service, scope="function")):
         return {"mode": settings.execution_mode, "connections": operations.connections(svc.settings, svc.registry), "templates": operations.templates(svc.registry),
             "worker_callback_configured": bool(settings.worker_callback_url), "broker_country": settings.worker_country_code}
 
     from .connections import ConnectionInput
 
     @app.get("/api/v1/accounts")
-    def accounts(svc=Depends(service)):
+    def accounts(svc=Depends(service, scope="function")):
         from .connections import rows, summary
         return [summary(row) for row in rows(svc.db, svc.project_id or "local")]
 
     @app.post("/api/v1/accounts", status_code=201)
-    def connect_account(payload: ConnectionInput, svc=Depends(service)):
+    def connect_account(payload: ConnectionInput, svc=Depends(service, scope="function")):
         from .connections import save
         result = save(svc.db, settings, svc.project_id or "local", payload)
         svc.audit(svc.project_id, "cloud_connection_saved:" + result["id"])
@@ -206,7 +208,7 @@ def create_app(settings=None, *, monitor=True):
         return result
 
     @app.post("/api/v1/accounts/{identifier}/disconnect")
-    def disconnect_account(identifier: str, svc=Depends(service)):
+    def disconnect_account(identifier: str, svc=Depends(service, scope="function")):
         from .connections import owned, summary
         row = owned(svc.db, svc.project_id or "local", identifier)
         row.enabled, row.state = False, "disconnected"
@@ -215,7 +217,7 @@ def create_app(settings=None, *, monitor=True):
         return summary(row)
 
     @app.post("/api/v1/accounts/{identifier}/check")
-    def check_account(identifier: str, svc=Depends(service)):
+    def check_account(identifier: str, svc=Depends(service, scope="function")):
         from .connections import owned, summary, workspace_runtime
         row = owned(svc.db, svc.project_id or "local", identifier)
         with workspace_runtime(svc.db, settings, row.project_id, check=True) as (_, adapters, __):
@@ -227,27 +229,27 @@ def create_app(settings=None, *, monitor=True):
     from .sources import RepositoryInput, BuildReconcile
 
     @app.get("/api/v1/builds")
-    def builds(svc=Depends(service)):
+    def builds(svc=Depends(service, scope="function")):
         from .database import RepositoryBuild
         return [serialize(row) for row in svc.db.scalars(select(RepositoryBuild).where(RepositoryBuild.project_id == svc.project_id).order_by(RepositoryBuild.created_at.desc()).limit(25))]
 
     @app.post("/api/v1/builds", status_code=201)
-    def prepare_build(payload: RepositoryInput, svc=Depends(service)):
+    def prepare_build(payload: RepositoryInput, svc=Depends(service, scope="function")):
         from .sources import create
         return create(svc, payload)
 
     @app.post("/api/v1/builds/{identifier}/approve")
-    def approve_build(identifier: str, svc=Depends(service)):
+    def approve_build(identifier: str, svc=Depends(service, scope="function")):
         from .sources import approve
         return approve(svc, identifier)
 
     @app.post("/api/v1/builds/{identifier}/cancel")
-    def cancel_build(identifier: str, svc=Depends(service)):
+    def cancel_build(identifier: str, svc=Depends(service, scope="function")):
         from .sources import cancel
         return cancel(svc, identifier)
 
     @app.post("/api/v1/builds/{identifier}/reconcile")
-    def reconcile_build(identifier: str, payload: BuildReconcile, svc=Depends(service)):
+    def reconcile_build(identifier: str, payload: BuildReconcile, svc=Depends(service, scope="function")):
         from .sources import reconcile
         return reconcile(svc, identifier, payload)
 
@@ -257,11 +259,11 @@ def create_app(settings=None, *, monitor=True):
         return [{"id": program.id, "name": program.name, "family": program.family, "input_format": program.input_format} for program in load_programs(settings.config_dir).values()]
 
     @app.post("/api/v1/tasks", status_code=201, response_model=TaskResponse, response_model_exclude_unset=True)
-    def submit_task(payload: TaskSubmission, svc=Depends(service)):
+    def submit_task(payload: TaskSubmission, svc=Depends(service, scope="function")):
         return svc.submit(payload)
 
     @app.post("/api/v1/connections/{provider}/check")
-    def check_connection(provider: str, svc=Depends(service)):
+    def check_connection(provider: str, svc=Depends(service, scope="function")):
         if settings.workspace_clouds:
             return {"provider": provider, "connections": operations.connections(svc.settings, svc.registry), "templates": operations.templates(svc.registry)}
         return operations.check_connection(provider, settings)
@@ -286,11 +288,11 @@ def create_app(settings=None, *, monitor=True):
         return svc.project_id
 
     @app.post("/api/v1/assets", status_code=201)
-    def initiate_asset(payload: AssetInput, svc=Depends(service)):
+    def initiate_asset(payload: AssetInput, svc=Depends(service, scope="function")):
         return svc.assets.initiate(svc.db, asset_project(svc), payload)
 
     @app.get("/api/v1/assets")
-    def assets(before: str = "", svc=Depends(service)):
+    def assets(before: str = "", svc=Depends(service, scope="function")):
         project = asset_project(svc)
         query = select(Asset).where(Asset.project_id == project, Asset.status != "deleted")
         if before:
@@ -301,24 +303,24 @@ def create_app(settings=None, *, monitor=True):
             "next_cursor": rows[24].id if len(rows) > 25 else None}
 
     @app.post("/api/v1/assets/{identifier}/finalize")
-    def finalize_asset(identifier: str, svc=Depends(service)):
+    def finalize_asset(identifier: str, svc=Depends(service, scope="function")):
         return svc.assets.finalize(svc.db, asset_project(svc), identifier)
 
     @app.get("/api/v1/assets/{identifier}")
-    def asset_detail(identifier: str, svc=Depends(service)):
+    def asset_detail(identifier: str, svc=Depends(service, scope="function")):
         row = svc.assets.owned(svc.db, asset_project(svc), identifier)
         return {"id": row.id, "name": row.name, "status": row.status, "size_bytes": row.size_bytes, "sha256": row.sha256, "inspection": row.inspection}
 
     @app.get("/api/v1/assets/{identifier}/download")
-    def download_asset(identifier: str, svc=Depends(service)):
+    def download_asset(identifier: str, svc=Depends(service, scope="function")):
         return svc.assets.download(svc.db, asset_project(svc), identifier)
 
     @app.delete("/api/v1/assets/{identifier}")
-    def remove_asset(identifier: str, svc=Depends(service)):
+    def remove_asset(identifier: str, svc=Depends(service, scope="function")):
         return svc.assets.remove(svc.db, asset_project(svc), identifier)
 
     @app.get("/api/v1/tasks", response_model=list[TaskSummaryResponse], response_model_exclude_unset=True)
-    def tasks(svc=Depends(service)):
+    def tasks(svc=Depends(service, scope="function")):
         query = select(Task.id, Task.name, Task.status, Task.created_at,
             Task.analysis["classification"]["family"].as_string().label("family"), Task.specification.is_not(None).label("workflow"))
         if svc.project_id is not None:
@@ -327,48 +329,48 @@ def create_app(settings=None, *, monitor=True):
             "kind": "workflow" if row.workflow else "historical"} for row in svc.db.execute(query.order_by(Task.created_at.desc()).limit(100))]
 
     @app.get("/api/v1/tasks/{identifier}", response_model=TaskResponse, response_model_exclude_unset=True)
-    def task(identifier: str, svc=Depends(service)):
+    def task(identifier: str, svc=Depends(service, scope="function")):
         return svc.detail(identifier)
 
     @app.get("/api/v1/tasks/{identifier}/observations")
-    def observations(identifier: str, svc=Depends(service)):
+    def observations(identifier: str, svc=Depends(service, scope="function")):
         return svc.observations(identifier)
 
     @app.post("/api/v1/tasks/{identifier}/compare", response_model=CompareResponse, response_model_exclude_unset=True)
-    def compare(identifier: str, svc=Depends(service)):
+    def compare(identifier: str, svc=Depends(service, scope="function")):
         with mutations:
             return svc.compare(identifier)
 
     @app.post("/api/v1/tasks/{identifier}/approve", response_model=TaskResponse, response_model_exclude_unset=True)
-    def approve(identifier: str, payload: ApproveInput, svc=Depends(service)):
+    def approve(identifier: str, payload: ApproveInput, svc=Depends(service, scope="function")):
         with mutations:
             return svc.approve(identifier, payload.plan_id, payload.review_acknowledged)
 
     @app.post("/api/v1/tasks/{identifier}/cancel")
-    def cancel(identifier: str, svc=Depends(service)):
+    def cancel(identifier: str, svc=Depends(service, scope="function")):
         with mutations:
             return svc.cancel(identifier)
 
     @app.post("/api/v1/attempts/{identifier}/reconcile")
-    def reconcile(identifier: str, payload: ReconcileInput, svc=Depends(service)):
+    def reconcile(identifier: str, payload: ReconcileInput, svc=Depends(service, scope="function")):
         with mutations:
             return svc.reconcile(identifier, payload.provider_job_id)
 
     @app.get("/api/v1/worker/{identifier}/input")
-    def worker_input(identifier: str, request: Request, svc=Depends(service)):
+    def worker_input(identifier: str, request: Request, svc=Depends(service, scope="function")):
         return svc.worker_input(identifier, request.headers.get("Authorization", ""))
 
     @app.post("/api/v1/worker/{identifier}/logs")
-    def worker_logs(identifier: str, payload: WorkerLogs, request: Request, svc=Depends(service)):
+    def worker_logs(identifier: str, payload: WorkerLogs, request: Request, svc=Depends(service, scope="function")):
         return svc.save_logs(identifier, request.headers.get("Authorization", ""), payload)
 
     @app.get("/api/v1/attempts/{identifier}/logs")
-    def attempt_logs(identifier: str, svc=Depends(service)):
+    def attempt_logs(identifier: str, svc=Depends(service, scope="function")):
         attempt = svc.get(Attempt, identifier)
         return {"available": attempt.logs_available, "text": attempt.log_text if attempt.logs_available else "", "truncated": attempt.logs_truncated}
 
     @app.post("/api/v1/worker/{identifier}/outputs/{port}")
-    def worker_output(identifier: str, port: str, digest: OutputDigest, request: Request, svc=Depends(service)):
+    def worker_output(identifier: str, port: str, digest: OutputDigest, request: Request, svc=Depends(service, scope="function")):
         from .execution import WorkflowExecution
         attempt, part, task = svc.worker(identifier, request.headers.get("Authorization", ""))
         if not task.specification:
@@ -376,14 +378,14 @@ def create_app(settings=None, *, monitor=True):
         return WorkflowExecution(svc).output_upload(attempt, part, task, port, digest)
 
     @app.get("/api/v1/tasks/{identifier}/outputs/{name}")
-    def final_output(identifier: str, name: str, svc=Depends(service)):
+    def final_output(identifier: str, name: str, svc=Depends(service, scope="function")):
         task = svc.get(Task, identifier)
         if task.status != "succeeded" or not task.specification or name not in (task.result or {}):
             raise BrokerError("result_unavailable", "This accepted workflow output is unavailable", 409)
         return svc.assets.download(svc.db, task.project_id, task.result[name])
 
     @app.post("/api/v1/worker/{identifier}/result")
-    async def worker_result(identifier: str, request: Request, svc=Depends(service)):
+    async def worker_result(identifier: str, request: Request, svc=Depends(service, scope="function")):
         raw = bytearray()
         async for chunk in request.stream():
             raw.extend(chunk)
@@ -397,7 +399,7 @@ def create_app(settings=None, *, monitor=True):
             return svc.result(identifier, request.headers.get("Authorization", ""), value)
 
     @app.get("/api/v1/tasks/{identifier}/result/{format}")
-    def download(identifier: str, format: str, svc=Depends(service)):
+    def download(identifier: str, format: str, svc=Depends(service, scope="function")):
         task = svc.get(Task, identifier)
         if task.status != "succeeded" or task.result is None:
             raise BrokerError("result_unavailable", "All parts must complete successfully before downloading a combined result", 409)
@@ -407,7 +409,7 @@ def create_app(settings=None, *, monitor=True):
         return Response(content, media_type="text/csv" if format == "csv" else "application/json", headers={"Content-Disposition": f'attachment; filename="result.{format}"', "X-Content-Type-Options": "nosniff"})
 
     @app.get("/api/v1/history")
-    def history(svc=Depends(service)):
+    def history(svc=Depends(service, scope="function")):
         # Prior AWS records remain read-only; no old submission or scheduling endpoints survive.
         rows = svc.db.execute(text("SELECT w.id, w.name, w.created_at, e.status, e.evidence FROM workloads w LEFT JOIN allocations a ON a.workload_id=w.id LEFT JOIN executions e ON e.allocation_id=a.id ORDER BY w.created_at DESC LIMIT 100")).mappings()
         result = []
@@ -420,7 +422,7 @@ def create_app(settings=None, *, monitor=True):
         return result
 
     @app.get("/api/v1/history/{identifier}/outputs/{index}")
-    def historical_output(identifier: str, index: int, svc=Depends(service)):
+    def historical_output(identifier: str, index: int, svc=Depends(service, scope="function")):
         rows = svc.db.execute(text("SELECT e.evidence FROM executions e JOIN allocations a ON a.id=e.allocation_id WHERE a.workload_id=:identifier ORDER BY e.created_at DESC"), {"identifier": identifier})
         for row in rows:
             value = json.loads(row[0]) if isinstance(row[0], str) else row[0]
